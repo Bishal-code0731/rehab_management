@@ -223,7 +223,7 @@ its first administrator with a temporary password. At the first sign-in the admi
 ## 8. Check before you tell anyone
 
 - [ ] `https://your-domain.com` opens; `http://` goes to `https://`
-- [ ] `https://your-domain.com/.env` shows no settings (404 or 403)
+- [ ] `https://your-domain.com/.env` shows the app or an error page, never the settings
 - [ ] A wrong page shows a short error, no code (`APP_DEBUG=false`)
 - [ ] Sign-in with 2FA works, and the code `111111` is refused
 - [ ] No test accounts: Rehabs and Staff show only real people. `DevSeeder` was never run here

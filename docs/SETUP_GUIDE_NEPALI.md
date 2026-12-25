@@ -1,7 +1,7 @@
 # Rehabilitation Management System (RMS) — Setup ra Spec Guide
 
 > Yo guide Roman Nepali ma lekhiyeko ho. Yo padhera jo kohi le pani project clone garera aafno computer ma chalauna sakchha.
-> Last updated: 2026-12-19
+> Last updated: 2026-12-25. Live server ma rakhna: [DEPLOYMENT.md](DEPLOYMENT.md)
 
 ---
 
