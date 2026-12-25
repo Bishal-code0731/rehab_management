@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToRehab;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -11,9 +12,13 @@ class Admission extends Model
     use BelongsToRehab;
 
     public const PROGRAMS = ['four_months' => 4, 'six_months' => 6, 'one_year' => 12, 'custom' => 0];
+
     public const CATEGORIES = ['in_house', 'out_house', 'volunteer_staff'];
+
     public const PROGRAM_LABELS = ['four_months' => 'Four Month', 'six_months' => 'Six Month', 'one_year' => 'One Year', 'custom' => 'Custom'];
+
     public const CATEGORY_LABELS = ['in_house' => 'In-house', 'out_house' => 'Out-house', 'volunteer_staff' => 'Volunteer staff'];
+
     public const DISCHARGE_TYPES = ['completed', 'self_discharge', 'referred', 'absconded', 'other'];
 
     protected $fillable = [
@@ -57,7 +62,7 @@ class Admission extends Model
     /** Expected completion date from admission date + programme (month-end safe, like the old system). */
     public static function expectedDischarge(string $admissionDate, string $program, ?int $customDays): ?string
     {
-        $date = \Carbon\CarbonImmutable::createFromFormat('!Y-m-d', $admissionDate);
+        $date = CarbonImmutable::createFromFormat('!Y-m-d', $admissionDate);
         if (! $date) {
             return null;
         }

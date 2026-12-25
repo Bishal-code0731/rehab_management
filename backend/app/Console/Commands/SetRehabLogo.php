@@ -16,6 +16,7 @@ use Illuminate\Support\Str;
 class SetRehabLogo extends Command
 {
     protected $signature = 'rehab:set-logo {code : Rehab code, e.g. ATR} {file : Path to the logo file}';
+
     protected $description = 'Set a rehab logo from a trusted file on the server';
 
     public function handle(CurrentRehab $current): int
@@ -40,9 +41,9 @@ class SetRehabLogo extends Command
 
             return self::FAILURE;
         }
-        $path = 'rehabs/' . $rehab->id . '/branding/' . Str::random(40) . '.' . $ext;
+        $path = 'rehabs/'.$rehab->id.'/branding/'.Str::random(40).'.'.$ext;
         Storage::disk('local')->put($path, $contents);
-        if ($rehab->logo_path && str_starts_with($rehab->logo_path, 'rehabs/' . $rehab->id . '/')) {
+        if ($rehab->logo_path && str_starts_with($rehab->logo_path, 'rehabs/'.$rehab->id.'/')) {
             Storage::disk('local')->delete($rehab->logo_path);
         }
         $rehab->update(['logo_path' => $path]);

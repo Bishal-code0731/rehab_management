@@ -1,7 +1,7 @@
 <template>
   <div class="patient-print-page space-y-4">
     <div class="no-print flex flex-wrap items-center justify-between gap-3 max-w-[210mm] mx-auto">
-      <router-link :to="`/patients/${route.params.id}`"><Button label="Back" icon="pi pi-arrow-left" severity="secondary" text /></router-link>
+      <BackLink :to="`/patients/${route.params.id}`"><Button label="Back" icon="pi pi-arrow-left" severity="secondary" text tabindex="-1" /></BackLink>
       <Button label="Print A4" icon="pi pi-print" :disabled="!p" @click="print" />
     </div>
 
@@ -90,6 +90,7 @@ import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import Skeleton from 'primevue/skeleton'
 import EmptyState from '@/components/EmptyState.vue'
+import BackLink from '@/components/BackLink.vue'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { adToBs, date, dual, label, npr, today } from '@/utils/format'
@@ -120,6 +121,7 @@ onMounted(async () => {
 .sheet-grid > div.wide { grid-column: 1 / -1; }
 .sheet-grid dt { color: #475569; }
 .sheet-grid dd { font-weight: 500; }
+@media screen { .print-sheet { max-width: 100%; } }
 @media screen and (max-width: 860px) { .print-sheet { width: 100%; min-height: 0; padding: 18px; } .sheet-grid { grid-template-columns: 1fr; } }
 </style>
 
@@ -132,7 +134,7 @@ onMounted(async () => {
   main > * { margin: 0 !important; }
   .lg\:pl-\[264px\] { padding-left: 0 !important; }
   .lg\:left-\[264px\].fixed { display: none !important; }
-  .patient-print-page .print-sheet { box-shadow: none !important; border: 0 !important; width: 210mm !important; margin: 0 !important; }
+  .patient-print-page .print-sheet { box-shadow: none !important; border: 0 !important; width: 210mm !important; min-height: 296mm !important; margin: 0 !important; }
   .patient-print-page .print-sheet header { display: flex !important; }
 }
 </style>

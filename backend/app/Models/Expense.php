@@ -12,7 +12,9 @@ class Expense extends Model
     use BelongsToRehab;
 
     protected $fillable = ['category_id', 'description', 'amount', 'expense_at', 'idempotency_key', 'created_by'];
+
     protected $hidden = ['idempotency_key'];
+
     protected $casts = ['amount' => 'decimal:2', 'expense_at' => 'datetime'];
 
     public function category(): BelongsTo

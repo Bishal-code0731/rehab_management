@@ -4,7 +4,7 @@
     <div class="w-full max-w-2xl">
       <div class="flex items-center gap-3 mb-6">
         <div class="w-11 h-11 rounded-2xl bg-teal-600 text-white grid place-items-center"><i class="pi pi-shield" /></div>
-        <div><h1 class="page-title">Secure your account</h1><p class="page-sub">Two quick steps before you start, {{ auth.user?.name }}.</p></div>
+        <div><h1 class="page-title">Secure your account</h1><p class="page-sub">{{ s.two_factor_required ? 'Two quick steps' : 'One quick step' }} before you start, {{ auth.user?.name }}.</p></div>
       </div>
       <div class="space-y-4">
         <div class="card card-pad">
@@ -47,6 +47,6 @@ import FixedCodeSetup from '@/components/FixedCodeSetup.vue'
 import { useAuth } from '@/stores/auth'
 const auth = useAuth(); const router = useRouter()
 const s = computed(() => auth.user?.security || {})
-function finish() { if (!auth.needsSecurity) router.push(auth.isPlatform ? '/platform' : '/') }
-async function signOut() { await auth.logout(); router.push('/login') }
+function finish() { if (!auth.needsSecurity) router.replace(auth.isPlatform ? '/platform' : '/') }
+async function signOut() { await auth.logout(); router.replace('/login') }
 </script>

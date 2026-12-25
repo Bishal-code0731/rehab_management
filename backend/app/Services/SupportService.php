@@ -10,6 +10,7 @@ use App\Models\SupportMessage;
 use App\Models\SupportTicket;
 use App\Models\User;
 use App\Support\CurrentRehab;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Mail;
 class SupportService
 {
     public const MAX_FILES = 3;
+
     public const FILE_RULE = 'mimes:jpg,jpeg,png,webp,pdf|max:5120';
 
     public function __construct(private CurrentRehab $current, private FileStore $files, private RehabMailer $mailer) {}
@@ -42,6 +44,11 @@ class SupportService
             $stored = [];
             try {
                 return DB::transaction(function () use ($ticket, $author, $body, $files, $key, $newStatus, &$stored) {
+                    // One reply at a time per ticket: locking it first avoids deadlocks and catches a repeated send.
+                    $ticket->setRawAttributes(SupportTicket::query()->lockForUpdate()->findOrFail($ticket->id)->getAttributes(), true);
+                    if ($key && ($existing = SupportMessage::query()->where('ticket_id', $ticket->id)->where('idempotency_key', $key)->first())) {
+                        return $existing;
+                    }
                     $platform = (bool) $author->is_platform_admin;
                     $message = SupportMessage::query()->create([
                         'ticket_id' => $ticket->id, 'user_id' => $author->id, 'is_platform' => $platform,
@@ -49,7 +56,7 @@ class SupportService
                     ]);
                     foreach ($files as $file) {
                         /** @var UploadedFile $file */
-                        $path = $this->files->put($file, 'support/' . $ticket->id);
+                        $path = $this->files->put($file, 'support/'.$ticket->id);
                         $stored[] = $path;
                         SupportAttachment::query()->create([
                             'message_id' => $message->id,
@@ -66,7 +73,7 @@ class SupportService
                         'last_reply_by_platform' => $platform,
                         'resolved_at' => in_array($status, ['resolved', 'closed'], true) ? ($ticket->resolved_at ?? now()) : null,
                     ])->save();
-                    $this->markRead($ticket, $author);
+                    $this->markNews($ticket, $author);
 
                     return $message;
                 });
@@ -74,9 +81,20 @@ class SupportService
                 foreach ($stored as $p) {
                     $this->files->delete($p);
                 }
+                // The same reply sent twice at the same moment: the first one is saved, give that back.
+                if ($key && $e instanceof UniqueConstraintViolationException) {
+                    return SupportMessage::query()->where('ticket_id', $ticket->id)->where('idempotency_key', $key)->firstOrFail();
+                }
                 throw $e;
             }
         });
+    }
+
+    /** Something happened: unread for everyone except the person who did it (times alone miss events in the same second). */
+    public function markNews(SupportTicket $ticket, User $author): void
+    {
+        DB::table('support_reads')->where('ticket_id', $ticket->id)->delete();
+        $this->markRead($ticket, $author);
     }
 
     public function markRead(SupportTicket $ticket, User $user): void
@@ -143,7 +161,7 @@ class SupportService
             'attachments' => $m->attachments->map(fn ($a) => [
                 'id' => $a->id, 'name' => $a->original_name, 'mime_type' => $a->mime_type, 'size' => $a->size,
                 'is_image' => str_starts_with($a->mime_type, 'image/'),
-                'url' => $fileUrlPrefix . $a->id,
+                'url' => $fileUrlPrefix.$a->id,
             ])->values(),
         ];
     }
@@ -153,14 +171,19 @@ class SupportService
     /** Tells every active platform owner about a new ticket or a rehab reply (server .env mailer). */
     public function notifyPlatform(SupportTicket $ticket, Rehab $rehab, bool $isNew): void
     {
+        defer(fn () => $this->emailPlatform($ticket, $rehab, $isNew)); // after the answer, so a slow mail server never delays the user
+    }
+
+    private function emailPlatform(SupportTicket $ticket, Rehab $rehab, bool $isNew): void
+    {
         $admins = User::query()->where('is_platform_admin', true)->where('is_active', true)->pluck('email');
-        $url = rtrim(config('app.frontend_url'), '/') . '/platform/support/' . $ticket->id;
+        $url = rtrim(config('app.frontend_url'), '/').'/platform/support/'.$ticket->id;
         foreach ($admins as $email) {
             try {
                 Mail::to($email)->send(new SimpleMail(
-                    ($isNew ? 'New support ticket ' : 'New reply on ') . $ticket->ticket_code . ' from ' . $rehab->name,
+                    ($isNew ? 'New support ticket ' : 'New reply on ').$ticket->ticket_code.' from '.$rehab->name,
                     $isNew ? 'New support ticket' : 'New reply on a support ticket',
-                    [$rehab->name . ' ' . ($isNew ? 'raised a ticket' : 'replied') . ': ' . $ticket->ticket_code . ' — ' . $ticket->subject, 'Sign in to read and reply.'],
+                    [$rehab->name.' '.($isNew ? 'raised a ticket' : 'replied').': '.$ticket->ticket_code.' — '.$ticket->subject, 'Sign in to read and reply.'],
                     'Open ticket', $url,
                 ));
                 EmailLog::query()->create(['rehab_id' => $rehab->id, 'type' => 'support_platform', 'recipient' => $email, 'status' => 'sent']);
@@ -174,15 +197,20 @@ class SupportService
     /** Tells the person who raised the ticket that support replied (through their rehab's own email settings). */
     public function notifyRaiser(SupportTicket $ticket, Rehab $rehab, string $what): void
     {
+        defer(fn () => $this->emailRaiser($ticket, $rehab, $what));
+    }
+
+    private function emailRaiser(SupportTicket $ticket, Rehab $rehab, string $what): void
+    {
         $raiser = User::query()->find($ticket->user_id);
         if (! $raiser || ! $raiser->is_active || ! $raiser->email) {
             return;
         }
-        $url = rtrim(config('app.frontend_url'), '/') . '/support/' . $ticket->id;
+        $url = rtrim(config('app.frontend_url'), '/').'/support/'.$ticket->id;
         $this->current->runAs($rehab, fn () => $this->mailer->send('support_reply', $raiser->email, new SimpleMail(
-            'Support update on ' . $ticket->ticket_code,
+            'Support update on '.$ticket->ticket_code,
             'Your support ticket was updated',
-            ['Ticket ' . $ticket->ticket_code . ' — ' . $ticket->subject, $what, 'Sign in to read it.'],
+            ['Ticket '.$ticket->ticket_code.' — '.$ticket->subject, $what, 'Sign in to read it.'],
             'Open ticket', $url, $rehab->name,
         )));
     }

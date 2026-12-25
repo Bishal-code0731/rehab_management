@@ -7,7 +7,7 @@
       <SelectButton v-model="status" :options="statusOptions" optionLabel="l" optionValue="v" :allowEmpty="false" @change="load(1)" />
     </div>
     <p class="px-4 pt-3 text-xs text-slate-500"><i class="pi pi-lock text-[10px] mr-1" />Identity and admission details only. Medical notes, files and accounts stay inside each rehab. Opening a patient is recorded in your activity log.</p>
-    <DataTable :value="rows" :loading="loading" lazy paginator :rows="meta.per_page || 25" :totalRecords="meta.total || 0"
+    <DataTable :value="rows" :loading="loading" lazy paginator :first="((meta.current_page || 1) - 1) * (meta.per_page || 25)" :rows="meta.per_page || 25" :totalRecords="meta.total || 0"
                @page="(e) => load(e.page + 1)" rowHover :rowGroupMode="rehabId ? undefined : 'subheader'" groupRowsBy="rehab.id"
                class="cursor-pointer" @row-click="(e) => open(e.data)">
       <template #empty><EmptyState icon="pi-users" title="No patients found" /></template>
@@ -86,6 +86,7 @@ import SelectButton from 'primevue/selectbutton'
 import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import EmptyState from '@/components/EmptyState.vue'
+import { usePageMemory } from '@/utils/nav'
 import http from '@/api/http'
 import { date, dateTime, label } from '@/utils/format'
 
@@ -95,18 +96,20 @@ const q = ref(''); const status = ref(props.initialStatus); const rehab = ref(pr
 const statusOptions = [{ l: 'All', v: 'all' }, { l: 'In treatment', v: 'in_treatment' }, { l: 'Discharged', v: 'discharged' }]
 const show = ref(false); const detail = ref(null)
 
+const saved = usePageMemory('p-patients', () => ({ q: q.value, status: status.value, rehab: rehab.value, page: meta.value?.current_page }), (s) => { q.value = s.q; status.value = s.status; rehab.value = s.rehab })
+let seq = 0 // only the newest answer is shown when searches overlap
 async function load(page = 1) {
-  loading.value = true
+  loading.value = true; const my = ++seq
   try {
-    const r = await http.get('/platform/patients', { params: { page, per_page: 25, q: q.value || undefined, status: status.value, rehab_id: props.rehabId || rehab.value || undefined } })
+    const r = await http.get('/platform/patients', { params: { page, per_page: 25, q: q.value || undefined, status: status.value, rehab_id: props.rehabId || rehab.value || undefined } }); if (my !== seq) return
     rows.value = r.data; meta.value = r.meta
-  } finally { loading.value = false }
+  } finally { if (my === seq) loading.value = false }
 }
 let t; function debounced() { clearTimeout(t); t = setTimeout(() => load(1), 300) }
 async function open(row) { detail.value = null; show.value = true; detail.value = (await http.get(`/platform/patients/${row.id}`)).data }
 
 onMounted(async () => {
-  load()
+  load(saved.page || 1)
   if (!props.rehabId) rehabs.value = (await http.get('/platform/rehabs', { params: { per_page: 100 } })).data.map((r) => ({ id: r.id, name: `${r.name} (${r.code})` }))
 })
 watch(() => props.rehabId, () => load(1))

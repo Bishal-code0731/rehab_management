@@ -64,7 +64,7 @@ class DashboardController extends Controller
             $out['recent_patients'] = Patient::query()->with(['currentAdmission:id,admission_date,program,category', 'currentAdmission.assignedStaff:id,name'])
                 ->latest('id')->limit(8)->get()->map(fn ($p) => [
                     'id' => $p->id, 'patient_code' => $p->patient_code, 'full_name' => $p->full_name, 'status' => $p->status,
-                    'photo_url' => $p->photo_path ? ('/api/patients/' . $p->id . '/photo') : null,
+                    'photo_url' => $p->photo_path ? ('/api/patients/'.$p->id.'/photo') : null,
                     'program' => $p->currentAdmission?->program, 'category' => $p->currentAdmission?->category,
                     'admission_date' => $p->currentAdmission?->admission_date?->format('Y-m-d'),
                     'assigned_staff' => $p->currentAdmission?->assignedStaff?->name,
@@ -93,17 +93,17 @@ class DashboardController extends Controller
         $events = collect();
         if ($canPatients) {
             Patient::query()->latest('id')->limit(8)->get(['id', 'full_name', 'patient_code', 'created_at'])->each(fn ($p) => $events->push(
-                ['kind' => 'patient', 'title' => 'New patient registered: ' . $p->full_name, 'detail' => $p->patient_code, 'at' => $p->created_at, 'link' => '/patients/' . $p->id]));
+                ['kind' => 'patient', 'title' => 'New patient registered: '.$p->full_name, 'detail' => $p->patient_code, 'at' => $p->created_at, 'link' => '/patients/'.$p->id]));
             Admission::query()->with('patient:id,full_name')->whereNotNull('discharge_date')->orderByDesc('discharge_date')->orderByDesc('id')->limit(8)->get()->each(fn ($a) => $events->push(
-                ['kind' => 'discharge', 'title' => 'Patient discharged: ' . $a->patient?->full_name, 'detail' => '', 'at' => $a->updated_at, 'link' => '/patients/' . $a->patient_id]));
+                ['kind' => 'discharge', 'title' => 'Patient discharged: '.$a->patient?->full_name, 'detail' => '', 'at' => $a->updated_at, 'link' => '/patients/'.$a->patient_id]));
         }
         if ($canAccounts) {
             AccountPayment::query()->with('patient:id,full_name')->latest('received_at')->limit(8)->get()->each(fn ($p) => $events->push(
-                ['kind' => 'payment', 'title' => 'Payment received: ' . $p->patient?->full_name, 'detail' => (float) $p->amount, 'at' => $p->received_at, 'link' => '/accounts/' . $p->patient_id]));
+                ['kind' => 'payment', 'title' => 'Payment received: '.$p->patient?->full_name, 'detail' => (float) $p->amount, 'at' => $p->received_at, 'link' => '/accounts/'.$p->patient_id]));
         }
         if ($canExpenses) {
             Expense::query()->latest('expense_at')->limit(8)->get()->each(fn ($e) => $events->push(
-                ['kind' => 'expense', 'title' => 'Expense recorded: ' . $e->description, 'detail' => (float) $e->amount, 'at' => $e->expense_at, 'link' => '/expenses']));
+                ['kind' => 'expense', 'title' => 'Expense recorded: '.$e->description, 'detail' => (float) $e->amount, 'at' => $e->expense_at, 'link' => '/expenses']));
         }
         $out['recent_activity'] = $events->sortByDesc(fn ($e) => $e['at']?->timestamp ?? 0)->take(5)
             ->map(fn ($e) => ['at' => $e['at']?->toIso8601String()] + $e)->values();

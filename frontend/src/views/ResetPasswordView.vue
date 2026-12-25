@@ -25,7 +25,7 @@ const route = useRoute()
 const form = reactive({ email: route.query.email || '', token: route.query.token || '', password: '', password_confirmation: '' })
 const busy = ref(false); const done = ref(''); const errors = ref({})
 async function submit() {
-  busy.value = true; errors.value = {}
+  if (busy.value) return; busy.value = true; errors.value = {}
   try { const r = await http.post('/auth/reset-password', form); done.value = r.message } catch (e) { errors.value = e.errors } finally { busy.value = false }
 }
 </script>

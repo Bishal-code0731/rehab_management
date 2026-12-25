@@ -38,7 +38,7 @@ class SupportController extends Controller
             $q->where('priority', $request->query('priority'));
         }
         if ($term = trim((string) $request->query('q'))) {
-            $q->where(fn ($w) => $w->where('subject', 'like', '%' . addcslashes($term, '%_\\') . '%')->orWhere('ticket_code', $term));
+            $q->where(fn ($w) => $w->where('subject', 'like', '%'.addcslashes($term, '%_\\').'%')->orWhere('ticket_code', $term));
         }
         $page = $q->orderByRaw("FIELD(priority,'urgent','high','normal','low')")->orderByDesc('last_activity_at')->paginate($this->perPage());
         $reads = $this->support->readsFor($user, collect($page->items())->pluck('id')->all());
@@ -85,19 +85,19 @@ class SupportController extends Controller
         $data = $request->validate([
             'body' => ['required', 'string', 'min:2', 'max:5000'],
             'status' => ['nullable', Rule::in(array_keys(SupportTicket::STATUSES))],
-            'files' => ['nullable', 'array', 'max:' . SupportService::MAX_FILES],
+            'files' => ['nullable', 'array', 'max:'.SupportService::MAX_FILES],
             'files.*' => ['file', SupportService::FILE_RULE],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
         ], [
-            'files.max' => 'Attach up to ' . SupportService::MAX_FILES . ' files.',
+            'files.max' => 'Attach up to '.SupportService::MAX_FILES.' files.',
             'files.*.mimes' => 'Attach screenshots (JPG, PNG, WEBP) or PDF only.',
             'files.*.max' => 'Each file must be 5 MB or smaller.',
         ]);
         $status = $data['status'] ?? 'waiting';
         $this->support->addMessage($ticket, $request->user(), trim($data['body']), $request->file('files', []), $data['idempotency_key'] ?? null, $status);
         $rehab = Rehab::query()->findOrFail($ticket->rehab_id);
-        $this->audit->log('support_ticket_answered', 'Answered support ticket ' . $ticket->ticket_code . ' (' . $rehab->name . ')', $ticket, ['rehab_id' => $rehab->id, 'status' => $status]);
-        $this->support->notifyRaiser($ticket->fresh(), $rehab, 'The support team replied. Status: ' . SupportTicket::STATUSES[$status] . '.');
+        $this->audit->log('support_ticket_answered', 'Answered support ticket '.$ticket->ticket_code.' ('.$rehab->name.')', $ticket, ['rehab_id' => $rehab->id, 'status' => $status]);
+        $this->support->notifyRaiser($ticket->fresh(), $rehab, 'The support team replied. Status: '.SupportTicket::STATUSES[$status].'.');
 
         return $this->ok(null, 'Reply sent. The rehab has been notified.');
     }
@@ -126,13 +126,13 @@ class SupportController extends Controller
         }
         $before = $ticket->only(array_keys($changes));
         $ticket->forceFill($changes)->save();
-        $this->support->markRead($ticket, $request->user());
+        isset($changes['status']) ? $this->support->markNews($ticket, $request->user()) : $this->support->markRead($ticket, $request->user());
         $rehab = Rehab::query()->findOrFail($ticket->rehab_id);
-        $this->audit->log('support_ticket_updated', 'Updated support ticket ' . $ticket->ticket_code . ' (' . $rehab->name . ')', $ticket, [
+        $this->audit->log('support_ticket_updated', 'Updated support ticket '.$ticket->ticket_code.' ('.$rehab->name.')', $ticket, [
             'rehab_id' => $rehab->id, 'before' => array_intersect_key($before, ['status' => 1, 'priority' => 1]), 'after' => array_intersect_key($changes, ['status' => 1, 'priority' => 1]),
         ]);
         if (isset($changes['status'])) {
-            $this->support->notifyRaiser($ticket, $rehab, 'Status changed to: ' . SupportTicket::STATUSES[$changes['status']] . '.');
+            $this->support->notifyRaiser($ticket, $rehab, 'Status changed to: '.SupportTicket::STATUSES[$changes['status']].'.');
         }
 
         return $this->ok(null, 'Ticket updated.');

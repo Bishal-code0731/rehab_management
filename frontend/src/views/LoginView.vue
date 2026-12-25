@@ -21,14 +21,14 @@
     <div v-else>
       <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 grid place-items-center mb-4"><i class="pi pi-mobile text-xl" /></div>
       <h2 class="text-2xl font-semibold text-slate-900 tracking-tight">Two-factor check</h2>
-      <p class="text-slate-500 mt-1 text-sm">{{ useRecovery ? 'Enter one of your saved recovery codes.' : 'Enter the 6-digit code from your authenticator app.' }}</p>
+      <p class="text-slate-500 mt-1 text-sm">{{ useRecovery ? 'Enter one of your saved recovery codes.' : 'Enter your 6-digit code: from your authenticator app, or your permanent code.' }}</p>
       <form class="mt-8 space-y-5" @submit.prevent="submitCode">
         <OtpBoxes v-if="!useRecovery" v-model="code" :invalid="!!errors.code" :disabled="busy" autofocus @complete="submitCode" />
         <InputText v-else v-model="code" placeholder="XXXXX-XXXXX" class="w-full text-center tracking-widest font-mono" autocomplete="off" autofocus :invalid="!!errors.code" />
         <p v-if="errors.code" class="field-error text-center">{{ errors.code[0] }}</p>
         <Button type="submit" label="Verify and sign in" class="w-full" :loading="busy" :disabled="!useRecovery && code.length !== 6" />
-        <button type="button" class="w-full text-sm text-teal-700 hover:underline" @click="useRecovery = !useRecovery; code = ''; errors = {}">{{ useRecovery ? 'Use the authenticator app code' : 'Lost your phone? Use a recovery code' }}</button>
-        <button type="button" class="w-full text-sm text-slate-500 hover:text-slate-700" @click="twoFactor = false">Use a different account</button>
+        <button type="button" class="w-full text-sm text-teal-700 hover:underline" @click="useRecovery = !useRecovery; code = ''; errors = {}">{{ useRecovery ? 'Use a 6-digit code instead' : 'Lost your phone? Use a recovery code' }}</button>
+        <button type="button" class="w-full text-sm text-slate-500 hover:text-slate-700" @click="startOver()">Use a different account</button>
       </form>
     </div>
   </AuthShell>
@@ -60,18 +60,22 @@ const useRecovery = ref(false)
 
 function go(user) {
   auth.setUser(user)
-  if (auth.needsSecurity) return router.push({ name: 'secure-account' })
+  if (auth.needsSecurity) return router.replace({ name: 'secure-account' })
   const next = route.query.next
-  router.push(typeof next === 'string' && next.startsWith('/') ? next : user.type === 'platform' ? '/platform' : '/')
+  router.replace(typeof next === 'string' && next.startsWith('/') ? next : user.type === 'platform' ? '/platform' : '/')
 }
 
 async function submit() {
-  busy.value = true; errors.value = {}
+  if (busy.value) return; busy.value = true; errors.value = {}
   try {
     const r = await http.post('/auth/login', form)
-    if (r.data.two_factor) twoFactor.value = true
+    if (r.data.two_factor) { code.value = ''; useRecovery.value = false; twoFactor.value = true }
     else go(r.data.user)
   } catch (e) { errors.value = Object.keys(e.errors).length ? e.errors : { email: [e.message] } } finally { busy.value = false }
+}
+function startOver(why = '') {
+  twoFactor.value = false; useRecovery.value = false; code.value = ''; form.password = ''
+  errors.value = why ? { email: [why] } : {}
 }
 async function submitCode() {
   if (busy.value) return
@@ -82,7 +86,8 @@ async function submitCode() {
   } catch (e) {
     errors.value = Object.keys(e.errors).length ? e.errors : { code: [e.message] }
     if (!useRecovery.value) code.value = ''
-    if (/sign in again/i.test(e.message)) twoFactor.value = false
+    // The server ended this sign-in (expired or locked): show why on the first page.
+    if (/sign in again/i.test(e.message)) startOver(e.message)
   } finally { busy.value = false }
 }
 </script>

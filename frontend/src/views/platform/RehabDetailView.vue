@@ -1,6 +1,6 @@
 <template>
   <div v-if="r" class="space-y-6">
-    <router-link to="/platform/rehabs" class="text-sm text-slate-500 hover:text-slate-700"><i class="pi pi-arrow-left text-xs" /> All rehabs</router-link>
+    <BackLink to="/platform/rehabs" class="text-sm text-slate-500 hover:text-slate-700"><i class="pi pi-arrow-left text-xs" /> All rehabs</BackLink>
     <div class="card card-pad flex flex-wrap items-center gap-5">
       <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white grid place-items-center text-lg font-bold shadow-lg shadow-teal-600/20">{{ r.code }}</div>
       <div class="flex-1 min-w-[220px]">
@@ -51,7 +51,7 @@
         <div v-for="a in r.admins" :key="a.id" class="px-6 py-3.5 flex items-center gap-3 border-b last:border-0 border-slate-100">
           <div class="flex-1"><div class="font-medium">{{ a.name }} <span class="text-xs text-slate-400">{{ a.staff_code }}</span></div>
             <div class="text-xs text-slate-500">{{ a.email }} · last sign-in {{ a.last_login_at ? dateTime(a.last_login_at) : 'never' }}</div></div>
-          <Tag v-if="a.two_factor_confirmed_at" severity="success" value="2FA" />
+          <Tag v-if="a.two_factor_confirmed_at" severity="success" value="2FA app" /><Tag v-if="a.fixed_code_set" severity="info" value="Permanent code" />
           <Button label="Set 2FA code" size="small" severity="secondary" text @click="openOtp(a)" />
           <Button label="Reset sign-in" size="small" severity="secondary" text @click="openReset(a)" />
         </div>
@@ -104,7 +104,7 @@
     </Dialog>
     <Dialog v-model:visible="showOtp" modal :header="`Permanent 2FA code for ${otpUser?.name}`" :style="{ width: '440px' }">
       <p class="text-sm text-slate-600 mb-3">This admin can sign in with this 6-digit code every time (their authenticator app also still works). Share it privately. Leave empty and save to remove it.</p>
-      <Field label="6-digit code" :error="errors.code"><InputText v-model="otpCode" maxlength="6" inputmode="numeric" placeholder="e.g. 482913" aria-label="6-digit code" /></Field>
+      <Field label="6-digit code" :error="errors.code"><InputText v-model="otpCode" maxlength="6" inputmode="numeric" placeholder="6 digits" aria-label="6-digit code" /></Field>
       <div class="flex justify-end gap-2 mt-4"><Button label="Cancel" text severity="secondary" @click="showOtp = false" /><Button label="Save code" :loading="busy" @click="saveOtp" /></div>
     </Dialog>
 
@@ -114,6 +114,11 @@
         <Field label="Confirm"><Password v-model="pw.password_confirmation" :feedback="false" toggleMask /></Field></div>
       <div class="flex justify-end gap-2 mt-4"><Button label="Cancel" text severity="secondary" @click="showReset = false" /><Button label="Reset" :loading="busy" @click="reset" /></div>
     </Dialog>
+  </div>
+  <div v-else class="space-y-6">
+    <BackLink to="/platform/rehabs" class="text-sm text-slate-500 hover:text-slate-700"><i class="pi pi-arrow-left text-xs" /> All rehabs</BackLink>
+    <div v-if="loadError" class="card"><EmptyState icon="pi-exclamation-triangle" title="Could not load this rehab" :text="loadError" /></div>
+    <div v-else class="card card-pad"><Skeleton height="2rem" class="mb-3" /><Skeleton height="8rem" /></div>
   </div>
 </template>
 <script setup>
@@ -135,15 +140,22 @@ import PlatformPatientsTable from '@/components/platform/PlatformPatientsTable.v
 import { useToast } from 'primevue/usetoast'
 import StatCard from '@/components/StatCard.vue'
 import Field from '@/components/Field.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import Skeleton from 'primevue/skeleton'
+import BackLink from '@/components/BackLink.vue'
 import http from '@/api/http'
 import { dateTime, label, npr } from '@/utils/format'
 const route = useRoute(); const toast = useToast()
 const r = ref(null); const busy = ref(false); const errors = ref({})
 const showEdit = ref(false); const edit = reactive({}); const showSuspend = ref(false); const reason = ref('')
 const showReset = ref(false); const resetUser = ref(null); const pw = reactive({ password: '', password_confirmation: '' })
-const load = async () => { r.value = (await http.get(`/platform/rehabs/${route.params.id}`)).data }
+const loadError = ref('')
+const load = async () => {
+  loadError.value = ''
+  try { r.value = (await http.get(`/platform/rehabs/${route.params.id}`)).data } catch (e) { loadError.value = e.status === 404 ? 'This rehab was not found.' : e.message }
+}
 function openEdit() { Object.assign(edit, { name: r.value.name, name_ne: r.value.name_ne, email: r.value.email, phone: r.value.phone, pan_vat_number: r.value.pan_vat_number, address: r.value.address }); errors.value = {}; showEdit.value = true }
-async function run(fn, after) { busy.value = true; errors.value = {}; try { const res = await fn(); toast.add({ severity: 'success', summary: 'Done', detail: res.message, life: 4000 }); after?.(); await load() } catch (e) { errors.value = e.errors } finally { busy.value = false } }
+async function run(fn, after) { if (busy.value) return; busy.value = true; errors.value = {}; try { const res = await fn(); toast.add({ severity: 'success', summary: 'Done', detail: res.message, life: 4000 }); after?.(); await load() } catch (e) { errors.value = e.errors } finally { busy.value = false } }
 const save = () => run(() => http.put(`/platform/rehabs/${r.value.id}`, edit), () => (showEdit.value = false))
 const suspendType = ref('payment')
 const suspendTypes = [

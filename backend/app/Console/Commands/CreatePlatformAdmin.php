@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Validator;
 class CreatePlatformAdmin extends Command
 {
     protected $signature = 'platform:create-admin {--name=} {--email=}';
+
     protected $description = 'Create a platform administrator (the website owner)';
 
     public function handle(): int

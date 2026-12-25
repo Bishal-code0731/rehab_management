@@ -25,7 +25,7 @@ const emit = defineEmits(['done'])
 const auth = useAuth(); const toast = useToast()
 const f = reactive({ code: '', code_confirmation: '', password: '' }); const errors = ref({}); const busy = ref(false)
 async function save() {
-  busy.value = true; errors.value = {}
+  if (busy.value) return; busy.value = true; errors.value = {}
   try {
     const r = await http.put('/profile/two-factor/fixed-code', f)
     toast.add({ severity: 'success', summary: 'Saved', detail: r.message, life: 5000 })

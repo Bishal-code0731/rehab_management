@@ -26,8 +26,8 @@ class RehabProvisioner
     }
 
     /**
-     * @param array $rehabData name, name_ne, code, email, phone, address, pan_vat_number
-     * @param array $adminData name, email, phone, password
+     * @param  array  $rehabData  name, name_ne, code, email, phone, address, pan_vat_number
+     * @param  array  $adminData  name, email, phone, password
      */
     public function create(array $rehabData, array $adminData, User $creator): array
     {

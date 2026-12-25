@@ -15,6 +15,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class FileStore
 {
     public const IMAGE_RULE = 'mimes:jpg,jpeg,png,webp|max:5120';
+
     public const DOCUMENT_RULE = 'mimes:pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx|max:10240';
 
     public function __construct(private CurrentRehab $current) {}
@@ -22,9 +23,9 @@ class FileStore
     public function put(UploadedFile $file, string $folder): string
     {
         $ext = strtolower($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'bin');
-        $dir = 'rehabs/' . $this->current->require()->id . '/' . trim($folder, '/');
+        $dir = 'rehabs/'.$this->current->require()->id.'/'.trim($folder, '/');
 
-        return Storage::disk('local')->putFileAs($dir, $file, Str::random(40) . '.' . $ext);
+        return Storage::disk('local')->putFileAs($dir, $file, Str::random(40).'.'.$ext);
     }
 
     public function delete(?string $path): void
@@ -36,7 +37,7 @@ class FileStore
 
     public function deleteFolder(string $folder): void
     {
-        Storage::disk('local')->deleteDirectory('rehabs/' . $this->current->require()->id . '/' . trim($folder, '/'));
+        Storage::disk('local')->deleteDirectory('rehabs/'.$this->current->require()->id.'/'.trim($folder, '/'));
     }
 
     public function response(?string $path, string $downloadName, ?string $mime = null): StreamedResponse
@@ -58,6 +59,6 @@ class FileStore
     {
         $rehabId = $this->current->id();
 
-        return $rehabId !== null && str_starts_with($path, 'rehabs/' . $rehabId . '/') && ! str_contains($path, '..');
+        return $rehabId !== null && str_starts_with($path, 'rehabs/'.$rehabId.'/') && ! str_contains($path, '..');
     }
 }

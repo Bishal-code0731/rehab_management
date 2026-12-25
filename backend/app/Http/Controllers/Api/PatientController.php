@@ -16,6 +16,7 @@ use App\Services\NumberingService;
 use App\Services\PatientNotifier;
 use App\Services\PatientUpgradeService;
 use App\Services\SettingsService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -42,8 +43,8 @@ class PatientController extends Controller
         $patients = Patient::query()
             ->with(['currentAdmission:id,patient_id,admission_date,expected_discharge_date,discharge_date,category,program,custom_days,treatment_number,status'])
             ->withCount('documents')
-            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('full_name', 'like', "%{$q}%")->orWhere('patient_code', 'like', "%{$q}%")
-                ->orWhere('phone', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%")->orWhere('responsible_name', 'like', "%{$q}%")))
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('full_name', 'like', self::like($q))->orWhere('patient_code', 'like', self::like($q))
+                ->orWhere('phone', 'like', self::like($q))->orWhere('email', 'like', self::like($q))->orWhere('responsible_name', 'like', self::like($q))))
             ->when($view === 'active', fn ($w) => $w->where('status', 'in_treatment'))
             ->when($view === 'discharged', fn ($w) => $w->where('status', 'discharged'))
             ->when(isset(Admission::PROGRAMS[$program ?? '']), fn ($w) => $w->whereHas('currentAdmission', fn ($a) => $a->where('program', $program)))
@@ -62,7 +63,7 @@ class PatientController extends Controller
                 'id' => $p->id, 'patient_code' => $p->patient_code, 'full_name' => $p->full_name, 'phone' => $p->phone, 'email' => $p->email,
                 'age' => $p->age, 'gender' => $p->gender, 'status' => $p->status, 'referred_by' => $p->referred_by,
                 'responsible_name' => $p->responsible_name, 'responsible_relationship' => $p->responsible_relationship, 'responsible_phone' => $p->responsible_phone,
-                'photo_url' => $p->photo_path ? ('/api/patients/' . $p->id . '/photo') . '?v=' . md5($p->photo_path) : null,
+                'photo_url' => $p->photo_path ? ('/api/patients/'.$p->id.'/photo').'?v='.md5($p->photo_path) : null,
                 'files_count' => $p->documents_count, 'created_at' => $p->created_at?->toIso8601String(),
                 'last_discharge_date' => $lastDischarge[$p->id] ?? null,
                 'admission' => $a ? [
@@ -100,14 +101,14 @@ class PatientController extends Controller
         $program = $request->query('program');
         $status = $request->query('status');
         $rows = Admission::query()->with(['patient:id,patient_code,full_name,photo_path', 'assignedStaff:id,name', 'recorder:id,name'])
-            ->when($q !== '', fn ($w) => $w->whereHas('patient', fn ($p) => $p->where(fn ($x) => $x->where('full_name', 'like', "%{$q}%")->orWhere('patient_code', 'like', "%{$q}%")->orWhere('phone', 'like', "%{$q}%"))))
+            ->when($q !== '', fn ($w) => $w->whereHas('patient', fn ($p) => $p->where(fn ($x) => $x->where('full_name', 'like', self::like($q))->orWhere('patient_code', 'like', self::like($q))->orWhere('phone', 'like', self::like($q)))))
             ->when(isset(Admission::PROGRAMS[$program ?? '']), fn ($w) => $w->where('program', $program))
             ->when(in_array($status, ['in_treatment', 'discharged'], true), fn ($w) => $w->where('status', $status))
             ->orderByDesc('admission_date')->orderByDesc('id')->paginate($this->perPage());
 
         return $this->paginated($rows, fn (Admission $a) => [
             'id' => $a->id, 'patient_id' => $a->patient_id, 'patient_code' => $a->patient?->patient_code, 'full_name' => $a->patient?->full_name,
-            'photo_url' => $a->patient?->photo_path ? ('/api/patients/' . $a->patient_id . '/photo') . '?v=' . md5($a->patient->photo_path) : null,
+            'photo_url' => $a->patient?->photo_path ? ('/api/patients/'.$a->patient_id.'/photo').'?v='.md5($a->patient->photo_path) : null,
             'treatment_number' => $a->treatment_number, 'admission_date' => $a->admission_date?->format('Y-m-d'), 'program' => $a->program,
             'custom_days' => $a->custom_days, 'status' => $a->status, 'category' => $a->category,
             'expected_discharge_date' => $a->expected_discharge_date?->format('Y-m-d'), 'discharge_date' => $a->discharge_date?->format('Y-m-d'),
@@ -120,26 +121,26 @@ class PatientController extends Controller
         $key = $request->validate(['idempotency_key' => ['nullable', 'string', 'max:64']])['idempotency_key'] ?? null;
         // Same form sent twice (double click, retry after a timeout): give back the patient from the first save.
         if ($key && ($existing = Patient::query()->where('idempotency_key', $key)->first())) {
-            return $this->ok($existing->load('currentAdmission'), 'Patient registered with code ' . $existing->patient_code . '.');
+            return $this->ok($existing->load('currentAdmission'), 'Patient registered with code '.$existing->patient_code.'.');
         }
         $data = $this->validated($request);
         $adm = $this->admissionData($request);
 
         try {
             $patient = $this->createPatient($data, $adm, $numbers, $request, $key);
-        } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+        } catch (UniqueConstraintViolationException $e) {
             // Two identical requests at the same moment: the second one loses the race and returns the first.
             $existing = $key ? Patient::query()->where('idempotency_key', $key)->first() : null;
             if (! $existing) {
                 throw $e;
             }
 
-            return $this->ok($existing->load('currentAdmission'), 'Patient registered with code ' . $existing->patient_code . '.');
+            return $this->ok($existing->load('currentAdmission'), 'Patient registered with code '.$existing->patient_code.'.');
         }
-        $this->audit->log('patient_created', 'Registered patient ' . $patient->patient_code . ' ' . $patient->full_name, $patient);
+        $this->audit->log('patient_created', 'Registered patient '.$patient->patient_code.' '.$patient->full_name, $patient);
         $notifier->registered($patient);
 
-        return $this->created($patient->load('currentAdmission'), 'Patient registered with code ' . $patient->patient_code . '.');
+        return $this->created($patient->load('currentAdmission'), 'Patient registered with code '.$patient->patient_code.'.');
     }
 
     private function createPatient(array $data, array $adm, NumberingService $numbers, Request $request, ?string $key): Patient
@@ -168,11 +169,11 @@ class PatientController extends Controller
         $this->upgrades->processDue($id);
         $user = $request->user();
         $patient = Patient::query()->with(['currentAdmission.assignedStaff:id,name', 'admissions.assignedStaff:id,name', 'admissions.discharger:id,name', 'admissions.recorder:id,name', 'categoryChanges.changer:id,name', 'creator:id,name'])->findOrFail($id);
-        $this->audit->log('patient_viewed', 'Viewed patient ' . $patient->patient_code, $patient);
+        $this->audit->log('patient_viewed', 'Viewed patient '.$patient->patient_code, $patient);
         $out = $patient->toArray();
         $out['address_text'] = NepalAddress::format($patient->local_level_code, $patient->ward_number, $patient->tole);
         $out['responsible_address_text'] = NepalAddress::format($patient->responsible_local_level_code, $patient->responsible_ward_number, $patient->responsible_tole);
-        $out['photo_url'] = $patient->photo_path ? ('/api/patients/' . $patient->id . '/photo') . '?v=' . md5($patient->photo_path) : null;
+        $out['photo_url'] = $patient->photo_path ? ('/api/patients/'.$patient->id.'/photo').'?v='.md5($patient->photo_path) : null;
         $out['documents'] = $patient->documents()->with('uploader:id,name')->latest()->get()->map(fn ($d) => DocumentController::present($d));
         $out['allowed_upgrades'] = $patient->status === 'in_treatment' ? (self::UPGRADE_PATH[$patient->currentAdmission?->category] ?? []) : [];
         $out['has_ledger'] = $patient->charges()->exists() || $patient->payments()->exists();
@@ -188,15 +189,26 @@ class PatientController extends Controller
     public function update(Request $request, int $id): JsonResponse
     {
         $patient = Patient::query()->with('currentAdmission')->findOrFail($id);
-        $patient->fill($this->validated($request) + ['updated_by' => $request->user()->id])->save();
+        $details = $this->validated($request) + ['updated_by' => $request->user()->id];
         // Programme details of the current treatment are editable too (as on the original registration form).
+        $adm = null;
         if ($patient->currentAdmission && $patient->status === 'in_treatment' && $request->has('program')) {
             $adm = $this->admissionData($request, $patient->currentAdmission);
             unset($adm['category']); // category changes go through the upgrade history
             $adm['expected_discharge_date'] = $adm['expected_discharge_date'] ?? Admission::expectedDischarge($adm['admission_date'], $adm['program'], $adm['custom_days'] ?? null);
-            $patient->currentAdmission->update($adm);
+            $last = $patient->admissions()->whereKeyNot($patient->current_admission_id)->max('discharge_date');
+            if ($last && $adm['admission_date'] < substr((string) $last, 0, 10)) {
+                throw ValidationException::withMessages(['admission_date' => 'The admission date cannot be before the last discharge ('.substr((string) $last, 0, 10).').']);
+            }
         }
-        $this->audit->log('patient_updated', 'Updated patient ' . $patient->patient_code, $patient, $this->audit->changes($patient));
+        // Everything is checked first, then saved together: never half an update.
+        DB::transaction(function () use ($patient, $details, $adm) {
+            $patient->fill($details)->save();
+            if ($adm !== null) {
+                $patient->currentAdmission->update($adm);
+            }
+        });
+        $this->audit->log('patient_updated', 'Updated patient '.$patient->patient_code, $patient, $this->audit->changes($patient));
 
         return $this->ok($patient->fresh('currentAdmission'), 'Patient details saved.');
     }
@@ -208,13 +220,17 @@ class PatientController extends Controller
         if ($patient->charges()->exists() || $patient->payments()->exists()) {
             throw ValidationException::withMessages(['patient' => 'This patient has a permanent account ledger and cannot be deleted. Keep the financial history and discharge the patient instead.']);
         }
-        $this->audit->log('patient_deleted', 'Permanently deleted patient ' . $patient->patient_code . ' ' . $patient->full_name, $patient);
         DB::transaction(function () use ($patient) {
+            Patient::query()->lockForUpdate()->findOrFail($patient->id);
+            if ($patient->charges()->exists() || $patient->payments()->exists()) {
+                throw ValidationException::withMessages(['patient' => 'This patient has a permanent account ledger and cannot be deleted.']);
+            }
+            $this->audit->log('patient_deleted', 'Permanently deleted patient '.$patient->patient_code.' '.$patient->full_name, $patient);
             $patient->documents()->delete();
             $patient->update(['current_admission_id' => null]);
             $patient->delete();
         });
-        $files->deleteFolder('patients/' . $patient->id);
+        $files->deleteFolder('patients/'.$patient->id);
 
         return $this->ok(null, 'Patient record and files permanently deleted.');
     }
@@ -223,7 +239,7 @@ class PatientController extends Controller
     {
         $patient = Patient::query()->with('currentAdmission')->findOrFail($id);
         $data = $request->validate([
-            'discharge_date' => ['required', 'date', 'before_or_equal:today'],
+            'discharge_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'discharge_type' => ['required', Rule::in(Admission::DISCHARGE_TYPES)],
             'discharge_reason' => ['required', 'string', 'min:3', 'max:2000'],
         ] + $this->dischargeDetailRules(), $this->dischargeMessages());
@@ -238,10 +254,11 @@ class PatientController extends Controller
             throw ValidationException::withMessages(['discharge_date' => 'Discharge date cannot be before the admission date.']);
         }
         DB::transaction(function () use ($patient, $admission, $data, $request) {
+            $this->lockStatus($patient, 'in_treatment', 'This patient is not currently in treatment.');
             $admission->update($data + ['status' => 'discharged', 'discharged_by' => $request->user()->id]);
             $patient->update(['status' => 'discharged', 'updated_by' => $request->user()->id]);
         });
-        $this->audit->log('patient_discharged', 'Discharged patient ' . $patient->patient_code . ' (' . $data['discharge_type'] . ')', $patient);
+        $this->audit->log('patient_discharged', 'Discharged patient '.$patient->patient_code.' ('.$data['discharge_type'].')', $patient);
 
         return $this->ok($patient->fresh('currentAdmission'), 'Patient discharged.');
     }
@@ -262,9 +279,17 @@ class PatientController extends Controller
             throw ValidationException::withMessages(['follow_up_date' => 'Follow-up date cannot be before the discharge date.']);
         }
         $admission->update($data);
-        $this->audit->log('discharge_updated', 'Updated discharge form of ' . $patient->patient_code . ' (treatment #' . $admission->treatment_number . ')', $patient, ['changes' => $this->audit->changes($admission)]);
+        $this->audit->log('discharge_updated', 'Updated discharge form of '.$patient->patient_code.' (treatment #'.$admission->treatment_number.')', $patient, ['changes' => $this->audit->changes($admission)]);
 
         return $this->ok($admission->fresh(), 'Discharge form updated.');
+    }
+
+    /** Locks the patient row and re-checks the status, so two people (or a double click) cannot both act on it. */
+    private function lockStatus(Patient $patient, string $status, string $message): void
+    {
+        if (Patient::query()->lockForUpdate()->findOrFail($patient->id)->status !== $status) {
+            throw ValidationException::withMessages(['patient' => $message]);
+        }
     }
 
     private function dischargeMessages(): array
@@ -279,10 +304,10 @@ class PatientController extends Controller
             'discharge_summary' => ['nullable', 'string', 'max:5000'],
             'discharge_medications' => ['nullable', 'string', 'max:3000'],
             'discharge_advice' => ['nullable', 'string', 'max:3000'],
-            'follow_up_date' => ['nullable', 'date'],
+            'follow_up_date' => ['nullable', 'date_format:Y-m-d'],
             'handed_over_to' => ['nullable', 'string', 'max:150'],
             'handed_over_relationship' => ['nullable', 'string', 'max:60'],
-            'handed_over_phone' => ['nullable', 'string', 'max:40', 'regex:/^[0-9+\-\s()]{6,40}$/'],
+            'handed_over_phone' => ['nullable', 'string', self::PHONE],
         ];
     }
 
@@ -296,9 +321,10 @@ class PatientController extends Controller
         $adm = $this->admissionData($request);
         $last = $patient->admissions()->max('discharge_date');
         if ($last && $adm['admission_date'] < $last) {
-            throw ValidationException::withMessages(['admission_date' => 'The return date cannot be before the last discharge (' . $last . ').']);
+            throw ValidationException::withMessages(['admission_date' => 'The return date cannot be before the last discharge ('.$last.').']);
         }
         $admission = DB::transaction(function () use ($patient, $adm, $request) {
+            $this->lockStatus($patient, 'discharged', 'Only discharged patients can start a returning treatment.');
             $admission = $patient->admissions()->create($adm + [
                 'treatment_number' => (int) $patient->admissions()->max('treatment_number') + 1,
                 'status' => 'in_treatment',
@@ -309,9 +335,9 @@ class PatientController extends Controller
 
             return $admission;
         });
-        $this->audit->log('patient_readmitted', 'Returning treatment for ' . $patient->patient_code . ' (treatment #' . $admission->treatment_number . ')', $patient);
+        $this->audit->log('patient_readmitted', 'Returning treatment for '.$patient->patient_code.' (treatment #'.$admission->treatment_number.')', $patient);
 
-        return $this->ok($patient->fresh('currentAdmission'), 'Returning treatment started (treatment #' . $admission->treatment_number . ').');
+        return $this->ok($patient->fresh('currentAdmission'), 'Returning treatment started (treatment #'.$admission->treatment_number.').');
     }
 
     /** Upgrade Treatment Category (forward only), recorded in upgrade history. */
@@ -327,10 +353,15 @@ class PatientController extends Controller
             throw ValidationException::withMessages(['category' => 'A patient can only be upgraded forward: In-house → Out-house → Volunteer staff.']);
         }
         DB::transaction(function () use ($patient, $admission, $data, $request) {
+            $this->lockStatus($patient, 'in_treatment', 'Discharged patients cannot be upgraded.');
+            $now = Admission::query()->lockForUpdate()->findOrFail($admission->id)->category;
+            if (! in_array($data['category'], self::UPGRADE_PATH[$now] ?? [], true)) {
+                throw ValidationException::withMessages(['category' => 'The category was just changed by someone else. Reload the page.']);
+            }
             PatientCategoryChange::query()->create(['patient_id' => $patient->id, 'admission_id' => $admission->id, 'from_category' => $admission->category, 'to_category' => $data['category'], 'source' => 'manual', 'reason' => $data['reason'] ?? null, 'changed_by' => $request->user()->id]);
             $admission->update(['category' => $data['category']]);
         });
-        $this->audit->log('patient_category_changed', 'Upgraded ' . $patient->patient_code . ' to ' . $data['category'], $patient);
+        $this->audit->log('patient_category_changed', 'Upgraded '.$patient->patient_code.' to '.$data['category'], $patient);
 
         return $this->ok($patient->fresh('currentAdmission'), 'Treatment category updated and recorded in upgrade history.');
     }
@@ -338,10 +369,10 @@ class PatientController extends Controller
     private function admissionData(Request $request, ?Admission $current = null): array
     {
         $data = $request->validate([
-            'admission_date' => ['required', 'date', 'before_or_equal:today'],
+            'admission_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'program' => ['required', Rule::in(array_keys(Admission::PROGRAMS))],
             'custom_days' => ['required_if:program,custom', 'nullable', 'integer', 'min:1', 'max:3650'],
-            'expected_discharge_date' => ['nullable', 'date', 'after:admission_date'],
+            'expected_discharge_date' => ['nullable', 'date_format:Y-m-d', 'after:admission_date'],
             'category' => [$current ? 'nullable' : 'required', Rule::in(Admission::CATEGORIES)],
             'monthly_fee' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
             'assigned_staff_id' => ['nullable', 'integer', fn ($a, $v, $f) => $v && ! User::staff()->whereKey($v)->exists() ? $f('Choose a staff member of this rehab.') : null],
@@ -358,7 +389,7 @@ class PatientController extends Controller
     {
         $data = $request->validate([
             'full_name' => ['required', 'string', 'min:2', 'max:150'],
-            'phone' => ['required', 'string', 'max:40'],
+            'phone' => ['required', 'string', self::PHONE],
             'email' => ['nullable', 'email', 'max:160'],
             'dob_bs' => ['nullable', 'regex:/^\d{4}-\d{2}-\d{2}$/'],
             'age' => ['required', 'integer', 'min:0', 'max:120'],
@@ -370,8 +401,8 @@ class PatientController extends Controller
             'tole' => ['nullable', 'string', 'max:120'],
             'responsible_name' => ['required', 'string', 'max:150'],
             'responsible_relationship' => ['required', 'string', 'max:60'],
-            'responsible_phone' => ['required', 'string', 'max:40'],
-            'responsible_telephone' => ['nullable', 'string', 'max:40'],
+            'responsible_phone' => ['required', 'string', self::PHONE],
+            'responsible_telephone' => ['nullable', 'string', self::PHONE],
             'responsible_province' => ['nullable', 'string', 'max:60'], 'responsible_district' => ['nullable', 'string', 'max:60'],
             'responsible_local_level_code' => ['nullable', 'digits:5'], 'responsible_ward_number' => ['nullable', 'integer', 'min:1', 'max:40'],
             'responsible_tole' => ['nullable', 'string', 'max:120'],
@@ -379,7 +410,7 @@ class PatientController extends Controller
             'substance_history' => ['nullable', 'string', 'max:5000'],
             'medical_history' => ['nullable', 'string', 'max:5000'],
             'intake_notes' => ['nullable', 'string', 'max:5000'],
-        ]);
+        ], ['phone.regex' => 'Enter a valid phone number.', 'responsible_phone.regex' => 'Enter a valid phone number for the responsible person.', 'responsible_telephone.regex' => 'Enter a valid telephone number.']);
         if (! empty($data['dob_bs'])) {
             $data['dob_ad'] = BsDate::toAd($data['dob_bs']);
             if (! $data['dob_ad']) {
@@ -389,8 +420,8 @@ class PatientController extends Controller
             $data['dob_ad'] = null;
         }
         foreach (['' => 'address', 'responsible_' => 'responsible_address'] as $p => $key) {
-            if (! empty($data[$p . 'local_level_code'])) {
-                $err = NepalAddress::validate($data[$p . 'province'] ?? null, $data[$p . 'district'] ?? null, $data[$p . 'local_level_code'], isset($data[$p . 'ward_number']) ? (int) $data[$p . 'ward_number'] : null);
+            if (! empty($data[$p.'local_level_code'])) {
+                $err = NepalAddress::validate($data[$p.'province'] ?? null, $data[$p.'district'] ?? null, $data[$p.'local_level_code'], isset($data[$p.'ward_number']) ? (int) $data[$p.'ward_number'] : null);
                 if ($err) {
                     throw ValidationException::withMessages([$key => $err]);
                 }

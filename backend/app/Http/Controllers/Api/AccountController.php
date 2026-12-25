@@ -28,14 +28,14 @@ class AccountController extends Controller
         $q = trim((string) $request->query('q', ''));
         $rows = Patient::query()
             ->select(['id', 'patient_code', 'full_name', 'phone', 'email', 'status', 'photo_path'])
-            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('patient_code', 'like', "%{$q}%")->orWhere('full_name', 'like', "%{$q}%")->orWhere('phone', 'like', "%{$q}%")->orWhere('email', 'like', "%{$q}%")))
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('patient_code', 'like', self::like($q))->orWhere('full_name', 'like', self::like($q))->orWhere('phone', 'like', self::like($q))->orWhere('email', 'like', self::like($q))))
             ->selectSub(AccountCharge::query()->withoutGlobalScopes()->selectRaw('COALESCE(SUM(amount),0)')->whereColumn('patient_id', 'patients.id'), 'charged')
             ->selectSub(AccountPayment::query()->withoutGlobalScopes()->selectRaw('COALESCE(SUM(amount),0)')->whereColumn('patient_id', 'patients.id'), 'paid')
             ->orderByDesc('id')->limit($q === '' ? 15 : 30)->get()
             ->map(fn ($p) => [
                 'id' => $p->id, 'patient_code' => $p->patient_code, 'full_name' => $p->full_name, 'phone' => $p->phone,
                 'email' => $p->email, 'status' => $p->status,
-                'photo_url' => $p->photo_path ? ('/api/patients/' . $p->id . '/photo') : null,
+                'photo_url' => $p->photo_path ? ('/api/patients/'.$p->id.'/photo') : null,
                 'balance' => round((float) $p->charged - (float) $p->paid, 2),
             ]);
 
@@ -57,8 +57,8 @@ class AccountController extends Controller
         }
         foreach ($payments as $p) {
             $rows->push(['type' => 'payment', 'id' => $p->id, 'at' => $p->received_at, 'category' => null,
-                'label' => 'Payment (' . $p->method . ')', 'period' => null,
-                'description' => trim(($p->reference ? 'Ref: ' . $p->reference . '. ' : '') . ($p->notes ?? '')),
+                'label' => 'Payment ('.$p->method.')', 'period' => null,
+                'description' => trim(($p->reference ? 'Ref: '.$p->reference.'. ' : '').($p->notes ?? '')),
                 'charge' => 0.0, 'payment' => (float) $p->amount, 'by' => $p->receiver?->name]);
         }
         // Oldest first to compute the running balance (charges before payments at the same moment).
@@ -77,7 +77,7 @@ class AccountController extends Controller
             'patient' => [
                 'id' => $patient->id, 'patient_code' => $patient->patient_code, 'full_name' => $patient->full_name,
                 'phone' => $patient->phone, 'email' => $patient->email, 'status' => $patient->status,
-                'photo_url' => $patient->photo_path ? ('/api/patients/' . $patient->id . '/photo') : null,
+                'photo_url' => $patient->photo_path ? ('/api/patients/'.$patient->id.'/photo') : null,
                 'monthly_fee' => $patient->currentAdmission?->monthly_fee !== null ? (float) $patient->currentAdmission->monthly_fee : null,
                 'category' => $patient->currentAdmission?->category,
             ],
@@ -106,7 +106,7 @@ class AccountController extends Controller
         if ($key && ($existing = AccountCharge::query()->where('idempotency_key', $key)->first())) {
             return $this->ok($existing, 'Charge already recorded.');
         }
-        $month = $data['category'] === 'monthly_fee' ? $data['billing_month'] . '-01' : null;
+        $month = $data['category'] === 'monthly_fee' ? $data['billing_month'].'-01' : null;
         if ($month && $patient->charges()->where('category', 'monthly_fee')->whereDate('billing_month', $month)->exists()) {
             throw ValidationException::withMessages(['billing_month' => 'A monthly fee has already been recorded for that patient and month.']);
         }
@@ -117,11 +117,15 @@ class AccountController extends Controller
             ]);
         } catch (QueryException $e) {
             if (($e->errorInfo[1] ?? null) === 1062) {
+                // The same request sent twice at the same moment: give back the one that was saved.
+                if ($key && ($existing = AccountCharge::query()->where('idempotency_key', $key)->first())) {
+                    return $this->ok($existing, 'Charge already recorded.');
+                }
                 throw ValidationException::withMessages(['billing_month' => 'A monthly fee has already been recorded for that patient and month.']);
             }
             throw $e;
         }
-        $this->audit->log('account_charge_added', 'Charge Rs. ' . number_format((float) $data['amount'], 2) . ' (' . $data['category'] . ') for ' . $patient->patient_code, $patient);
+        $this->audit->log('account_charge_added', 'Charge Rs. '.number_format((float) $data['amount'], 2).' ('.$data['category'].') for '.$patient->patient_code, $patient);
 
         return $this->created($charge, 'Charge recorded.');
     }
@@ -144,10 +148,13 @@ class AccountController extends Controller
         }
         $payment = DB::transaction(function () use ($id, $data, $key, $request) {
             $patient = Patient::query()->lockForUpdate()->findOrFail($id); // serialises payments for this patient
+            if ($key && ($existing = AccountPayment::query()->where('idempotency_key', $key)->first())) {
+                return $existing; // the same request arrived twice at once; the first one is saved by now
+            }
             $balance = round((float) $patient->charges()->sum('amount') - (float) $patient->payments()->sum('amount'), 2);
             if (round((float) $data['amount'], 2) > $balance) {
                 throw ValidationException::withMessages(['amount' => $balance > 0
-                    ? 'Payment exceeds the remaining patient balance (Rs. ' . number_format($balance, 2) . ').'
+                    ? 'Payment exceeds the remaining patient balance (Rs. '.number_format($balance, 2).').'
                     : 'This patient has no balance due. Record a charge first.']);
             }
 
@@ -157,7 +164,10 @@ class AccountController extends Controller
                 'received_at' => now(),
             ]);
         });
-        $this->audit->log('account_payment_added', 'Payment Rs. ' . number_format((float) $data['amount'], 2) . ' (' . $data['method'] . ') from patient #' . $id, $payment->patient);
+        if (! $payment->wasRecentlyCreated) {
+            return $this->ok($payment, 'Payment already recorded.');
+        }
+        $this->audit->log('account_payment_added', 'Payment Rs. '.number_format((float) $data['amount'], 2).' ('.$data['method'].') from patient #'.$id, $payment->patient);
 
         return $this->created($payment, 'Payment recorded.');
     }

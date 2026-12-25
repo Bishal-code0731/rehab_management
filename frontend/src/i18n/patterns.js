@@ -4,6 +4,18 @@
 // and {1}..{9} insert the captured text translated through the dictionary when it is a known
 // UI word (e.g. "Male" → "पुरुष"), otherwise unchanged. Patterns are tried in order; first match wins.
 export default [
+  // ── Calendar labels, dashboard activity, second/third treatment ──
+  [/^(Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day, (\d{1,2}) (January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})$/, (m, w, d, mo, y) => `${dayWord[w]}, ${d} ${monthWord[mo]} ${y}`],
+  [/^(January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})$/, (m, mo, y) => `${monthWord[mo]} ${y}`],
+  [/^Nothing has been recorded for (.+)\.$/, '$1 मा केही अभिलेख भएको छैन।'],
+  [/^New patient registered: (.+)$/, 'नयाँ बिरामी दर्ता: $1'],
+  [/^Patient discharged: (.+)$/, 'बिरामी डिस्चार्ज: $1'],
+  [/^Payment received: (.+)$/, 'भुक्तानी प्राप्त: $1'],
+  [/^Start (\S+) treatment$/, (m, o) => `${ordWord[o.toLowerCase()] || o} उपचार सुरु गर्नुहोस्`],
+  [/^Charged (Rs\. .+) · Paid (Rs\. .+)$/, 'शुल्क $1 · तिरेको $2'],
+  [/^The admission date cannot be before the last discharge \((.+)\)\.$/, 'भर्ना मिति अन्तिम डिस्चार्ज ($1) भन्दा अघि हुन सक्दैन।'],
+  [/^Too many wrong codes\. The account is locked for (\d+) minutes?\.?(.*)$/, 'धेरै गलत कोड लेखियो। खाता $1 मिनेटका लागि बन्द गरिएको छ।'],
+  [/^Too many wrong codes\. Wait (\d+) (?:minute|second)s?.*$/, 'धेरै गलत कोड लेखियो। केही बेर पर्खेर फेरि प्रयास गर्नुहोस्।'],
   // ── Server messages ───────────────────────────────────────────
   [/^Patient registered with code (.+)\.$/, 'बिरामी कोड $1 सहित दर्ता भयो।'],
   [/^Payment exceeds the remaining patient balance \((.+)\)\.$/, 'भुक्तानी बिरामीको बाँकी रकम ($1) भन्दा बढी भयो।'],
@@ -35,6 +47,7 @@ export default [
   [/^Welcome back, (.+)!$/, 'फेरि स्वागत छ, $1!'],
   [/^Here is what is happening at (.+) today\.$/, 'आज $1 मा भइरहेका कुराहरू यहाँ छन्।'],
   [/^Share of ([\d,]+) active patients\.$/, '$1 सक्रिय बिरामीमध्येको हिस्सा।'],
+  [/^One quick step before you start, (.+)\.$/, 'सुरु गर्नु अघि एउटा छोटो चरण, $1।'],
   [/^Two quick steps before you start, (.+)\.$/, 'सुरु गर्नु अघि दुई छोटा चरण, $1।'],
 
   // ── Counts & durations ────────────────────────────────────────
@@ -126,3 +139,6 @@ export default [
 ]
 
 const kindWord = { active: 'सक्रिय', discharged: 'डिस्चार्ज भएका', all: 'सबै' }
+const monthWord = { January: 'जनवरी', February: 'फेब्रुअरी', March: 'मार्च', April: 'अप्रिल', May: 'मे', June: 'जुन', July: 'जुलाई', August: 'अगस्ट', September: 'सेप्टेम्बर', October: 'अक्टोबर', November: 'नोभेम्बर', December: 'डिसेम्बर' }
+const dayWord = { Sun: 'आइतबार', Mon: 'सोमबार', Tues: 'मङ्गलबार', Wednes: 'बुधबार', Thurs: 'बिहीबार', Fri: 'शुक्रबार', Satur: 'शनिबार' }
+const ordWord = { first: 'पहिलो', second: 'दोस्रो', third: 'तेस्रो', fourth: 'चौथो', fifth: 'पाँचौँ' }

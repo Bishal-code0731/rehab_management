@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Services\AuditLogger;
+use App\Support\CurrentRehab;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -59,7 +61,7 @@ class ExpenseController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'category_id' => ['required', 'integer', Rule::exists('expense_categories', 'id')->where('rehab_id', app(\App\Support\CurrentRehab::class)->id())->where('is_active', true)],
+            'category_id' => ['required', 'integer', Rule::exists('expense_categories', 'id')->where('rehab_id', app(CurrentRehab::class)->id())->where('is_active', true)],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'gt:0', 'max:9999999999', 'regex:/^\d+(\.\d{1,2})?$/'],
         ], [
@@ -72,8 +74,13 @@ class ExpenseController extends Controller
             return $this->ok($existing, 'Expense already recorded.');
         }
         // Always recorded now, so it can only ever land in the current open month.
-        $expense = Expense::query()->create($data + ['expense_at' => now(), 'idempotency_key' => $key, 'created_by' => $request->user()->id]);
-        $this->audit->log('expense_recorded', 'Expense Rs. ' . number_format((float) $data['amount'], 2) . ': ' . $data['description'], $expense);
+        try {
+            $expense = Expense::query()->create($data + ['expense_at' => now(), 'idempotency_key' => $key, 'created_by' => $request->user()->id]);
+        } catch (UniqueConstraintViolationException $e) {
+            // The same request sent twice at the same moment: give back the one that was saved.
+            return $this->ok(Expense::query()->where('idempotency_key', $key)->firstOrFail(), 'Expense already recorded.');
+        }
+        $this->audit->log('expense_recorded', 'Expense Rs. '.number_format((float) $data['amount'], 2).': '.$data['description'], $expense);
 
         return $this->created($expense, 'Expense saved.');
     }
@@ -86,7 +93,7 @@ class ExpenseController extends Controller
             throw ValidationException::withMessages(['name' => 'An expense category with that name already exists.']);
         }
         $category = ExpenseCategory::query()->create(['name' => $name, 'is_system' => false, 'is_active' => true]);
-        $this->audit->log('expense_category_added', 'Added expense category ' . $name, $category);
+        $this->audit->log('expense_category_added', 'Added expense category '.$name, $category);
 
         return $this->created($category, 'Category added.');
     }
@@ -96,7 +103,7 @@ class ExpenseController extends Controller
         $month = $this->month((string) $request->query('month', now()->format('Y-m')));
         $rows = Expense::query()->with(['category:id,name', 'creator:id,name'])
             ->where('expense_at', '>=', $month)->where('expense_at', '<', $month->addMonth())->orderBy('expense_at')->get();
-        $this->audit->log('expenses_exported', 'Downloaded expenses for ' . $month->format('F Y'));
+        $this->audit->log('expenses_exported', 'Downloaded expenses for '.$month->format('F Y'));
 
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
@@ -104,12 +111,12 @@ class ExpenseController extends Controller
             fputcsv($out, ['Date & Time', 'Category', 'Description', 'Amount (NPR)', 'Recorded By']);
             foreach ($rows as $e) {
                 // Prefix risky leading characters so spreadsheet apps never run cell content as a formula.
-                $safe = fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'" . $v : $v;
+                $safe = fn ($v) => preg_match('/^[=+\-@\t\r]/', (string) $v) ? "'".$v : $v;
                 fputcsv($out, [$e->expense_at->format('Y-m-d H:i'), $safe($e->category?->name), $safe($e->description), number_format((float) $e->amount, 2, '.', ''), $safe($e->creator?->name)]);
             }
             fputcsv($out, ['', '', 'Monthly total', number_format($rows->sum(fn ($e) => (float) $e->amount), 2, '.', ''), '']);
             fclose($out);
-        }, 'expenses-' . $month->format('Y-m') . '.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'no-store']);
+        }, 'expenses-'.$month->format('Y-m').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'no-store']);
     }
 
     private function month(string $value): CarbonImmutable

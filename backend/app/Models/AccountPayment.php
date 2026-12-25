@@ -14,7 +14,9 @@ class AccountPayment extends Model
     public const METHODS = ['Cash', 'Bank Transfer', 'Digital Wallet', 'Cheque', 'Other'];
 
     protected $fillable = ['patient_id', 'amount', 'method', 'reference', 'notes', 'idempotency_key', 'received_by', 'received_at'];
+
     protected $hidden = ['idempotency_key'];
+
     protected $casts = ['amount' => 'decimal:2', 'received_at' => 'datetime'];
 
     public function patient(): BelongsTo

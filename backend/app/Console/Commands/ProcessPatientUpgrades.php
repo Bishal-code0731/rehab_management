@@ -11,6 +11,7 @@ use Illuminate\Console\Command;
 class ProcessPatientUpgrades extends Command
 {
     protected $signature = 'patients:process-upgrades';
+
     protected $description = 'Automatically upgrade In-house patients whose programme has completed to Out-house';
 
     public function handle(CurrentRehab $current, PatientUpgradeService $upgrades): int

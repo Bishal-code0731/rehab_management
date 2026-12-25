@@ -5,7 +5,7 @@
         <h1 class="page-title">Patient Financial Management</h1>
         <p class="page-sub">Search a patient, record treatment charges and installment payments, and review the payment statement.</p>
       </div>
-      <router-link v-if="patientId" to="/accounts"><Button label="Back to search" icon="pi pi-arrow-left" text severity="secondary" /></router-link>
+      <BackLink v-if="patientId" to="/accounts"><Button label="Back to search" icon="pi pi-arrow-left" text severity="secondary" tabindex="-1" /></BackLink>
     </div>
 
     <!-- Search -->
@@ -154,6 +154,8 @@ import { useToast } from 'primevue/usetoast'
 import StatCard from '@/components/StatCard.vue'
 import Field from '@/components/Field.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import { usePageMemory } from '@/utils/nav'
+import BackLink from '@/components/BackLink.vue'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { npr, label, dateTime, initials } from '@/utils/format'
@@ -191,6 +193,7 @@ const errs = (e) => Object.fromEntries(Object.entries(e.errors || {}).map(([k, v
 
 // ---------- search ----------
 const q = ref(''); const results = ref([]); const searching = ref(false); const searchOpen = ref(!route.params.id)
+usePageMemory('accounts', () => ({ q: q.value }), (s) => { q.value = s.q })
 let seq = 0
 async function search() {
   const my = ++seq; searching.value = true
@@ -236,7 +239,7 @@ async function saveCharge() {
   if (!charge.description?.trim()) local.description = 'Enter a description.'
   if (!charge.amount || charge.amount <= 0) local.amount = 'Enter a positive amount with up to two decimal places.'
   if (Object.keys(local).length || monthTaken.value) { chargeErr.value = local; return }
-  savingCharge.value = true
+  if (savingCharge.value) return; savingCharge.value = true
   try {
     const r = await http.post(`/accounts/patients/${patientId.value}/charges`, {
       category: charge.category, billing_month: isMonthly.value ? ym(charge.month) : null,
@@ -261,7 +264,7 @@ async function savePayment() {
   else if (Math.round(pay.amount * 100) > Math.round(t.value.balance * 100)) local.amount = `Payment exceeds the remaining patient balance (${npr(t.value.balance)}).`
   if (!pay.method) local.method = 'Select a valid payment method.'
   if (Object.keys(local).length) { payErr.value = local; return }
-  savingPayment.value = true
+  if (savingPayment.value) return; savingPayment.value = true
   try {
     const r = await http.post(`/accounts/patients/${patientId.value}/payments`, {
       amount: Number(pay.amount).toFixed(2), method: pay.method, reference: pay.reference?.trim() || null, notes: pay.notes?.trim() || null,

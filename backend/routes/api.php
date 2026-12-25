@@ -1,33 +1,35 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\DocumentController;
 use App\Http\Controllers\Api\ExpenseController;
 use App\Http\Controllers\Api\PatientController;
-use App\Http\Controllers\Api\Platform\RehabController;
 use App\Http\Controllers\Api\Platform\DirectoryController as PlatformDirectoryController;
+use App\Http\Controllers\Api\Platform\RehabController;
+use App\Http\Controllers\Api\Platform\SupportController as PlatformSupportController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\RoleController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\StaffController;
 use App\Http\Controllers\Api\SupportController;
-use App\Http\Controllers\Api\Platform\SupportController as PlatformSupportController;
 use Illuminate\Support\Facades\Route;
 
 /*
 | Session-cookie SPA auth (Sanctum stateful). The browser first calls GET /sanctum/csrf-cookie.
 | Rehab routes run through 'rehab' (scopes every query to the signed-in user's own rehab),
 | then 'secured' (forced password change / admin 2FA), then per-route 'permission:' checks.
+| Rate limits: 'throttle:N,1,name:' = N per minute. The name keeps each action's count separate; without it all of a
+| person's limited actions share one counter (ten payments would block a support ticket).
 */
 
 Route::prefix('auth')->group(function () {
-    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:20,1');
-    Route::post('two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:20,1');
-    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:10,1');
-    Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:20,1,post-login:');
+    Route::post('two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:20,1,post-two-factor:');
+    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:10,1,post-forgot-password:');
+    Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1,post-reset-password:');
 });
 
 Route::middleware('auth:sanctum')->group(function () {
@@ -36,11 +38,12 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Own account — available even before the account is "secured".
     Route::put('profile', [ProfileController::class, 'update']);
-    Route::put('profile/password', [ProfileController::class, 'changePassword'])->middleware('throttle:10,1');
-    Route::post('profile/two-factor', [ProfileController::class, 'twoFactorBegin']);
-    Route::post('profile/two-factor/confirm', [ProfileController::class, 'twoFactorConfirm'])->middleware('throttle:10,1');
-    Route::put('profile/two-factor/fixed-code', [ProfileController::class, 'fixedOtp'])->middleware('throttle:10,1');
-    Route::delete('profile/two-factor', [ProfileController::class, 'twoFactorDisable']);
+    Route::put('profile/password', [ProfileController::class, 'changePassword'])->middleware('throttle:10,1,put-profile-password:');
+    Route::post('profile/two-factor', [ProfileController::class, 'twoFactorBegin'])->middleware('throttle:10,1,post-profile-two-factor:');
+    Route::post('profile/two-factor/confirm', [ProfileController::class, 'twoFactorConfirm'])->middleware('throttle:10,1,post-profile-two-factor-confirm:');
+    Route::put('profile/two-factor/fixed-code', [ProfileController::class, 'fixedOtp'])->middleware('throttle:10,1,put-profile-two-factor-fixed-code:');
+    Route::post('profile/two-factor/recovery-codes', [ProfileController::class, 'recoveryCodes'])->middleware('throttle:10,1,post-profile-two-factor-recovery-codes:');
+    Route::delete('profile/two-factor', [ProfileController::class, 'twoFactorDisable'])->middleware('throttle:10,1,delete-profile-two-factor:');
 
     // Platform owner
     Route::prefix('platform')->middleware(['platform', 'secured'])->group(function () {
@@ -55,7 +58,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('staff/{user}', [PlatformDirectoryController::class, 'staffShow']);
         Route::get('patients', [PlatformDirectoryController::class, 'patients']);
         Route::get('patients/{patient}', [PlatformDirectoryController::class, 'patientShow'])->whereNumber('patient');
-        Route::put('rehabs/{rehab}/admins/{user}/fixed-otp', [RehabController::class, 'setFixedOtp'])->middleware('throttle:20,1');
+        Route::put('rehabs/{rehab}/admins/{user}/fixed-otp', [RehabController::class, 'setFixedOtp'])->middleware('throttle:20,1,put-rehabs-x-admins-x-fixed-otp:');
         Route::put('rehabs/{rehab}/admins/{user}/reset', [RehabController::class, 'resetAdmin']);
         Route::get('audit', [RehabController::class, 'audit']);
 
@@ -63,8 +66,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('support', [PlatformSupportController::class, 'index']);
         Route::get('support/summary', [PlatformSupportController::class, 'summary']);
         Route::get('support/{id}', [PlatformSupportController::class, 'show'])->whereNumber('id');
-        Route::post('support/{id}/reply', [PlatformSupportController::class, 'reply'])->whereNumber('id')->middleware('throttle:60,1');
-        Route::put('support/{id}', [PlatformSupportController::class, 'update'])->whereNumber('id')->middleware('throttle:60,1');
+        Route::post('support/{id}/reply', [PlatformSupportController::class, 'reply'])->whereNumber('id')->middleware('throttle:60,1,platform-post-support-x-reply:');
+        Route::put('support/{id}', [PlatformSupportController::class, 'update'])->whereNumber('id')->middleware('throttle:60,1,platform-put-support-x:');
         Route::get('support/attachments/{id}', [PlatformSupportController::class, 'attachment'])->whereNumber('id');
     });
 
@@ -88,9 +91,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
         // Patient files and photo
         Route::get('patients/{id}/documents', [DocumentController::class, 'patientIndex'])->whereNumber('id')->middleware('permission:patients.view|patients.manage');
-        Route::post('patients/{id}/documents', [DocumentController::class, 'patientUpload'])->whereNumber('id')->middleware(['permission:patients.manage', 'throttle:30,1']);
+        Route::post('patients/{id}/documents', [DocumentController::class, 'patientUpload'])->whereNumber('id')->middleware(['permission:patients.manage', 'throttle:30,1,post-patients-x-documents:']);
         Route::get('patients/{id}/photo', [DocumentController::class, 'patientPhoto'])->whereNumber('id')->middleware('permission:patients.view|patients.manage|accounts.view');
-        Route::post('patients/{id}/photo', [DocumentController::class, 'patientPhotoUpload'])->whereNumber('id')->middleware(['permission:patients.manage', 'throttle:30,1']);
+        Route::post('patients/{id}/photo', [DocumentController::class, 'patientPhotoUpload'])->whereNumber('id')->middleware(['permission:patients.manage', 'throttle:30,1,post-patients-x-photo:']);
         Route::delete('patients/{id}/photo', [DocumentController::class, 'patientPhotoDelete'])->whereNumber('id')->middleware('permission:patients.manage');
         Route::get('documents/{id}', [DocumentController::class, 'show'])->whereNumber('id');
         Route::delete('documents/{id}', [DocumentController::class, 'destroy'])->whereNumber('id');
@@ -99,14 +102,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::prefix('accounts')->group(function () {
             Route::get('patients', [AccountController::class, 'search'])->middleware('permission:accounts.view|accounts.manage');
             Route::get('patients/{id}', [AccountController::class, 'show'])->whereNumber('id')->middleware('permission:accounts.view|accounts.manage');
-            Route::post('patients/{id}/charges', [AccountController::class, 'storeCharge'])->whereNumber('id')->middleware(['permission:accounts.manage', 'throttle:60,1']);
-            Route::post('patients/{id}/payments', [AccountController::class, 'storePayment'])->whereNumber('id')->middleware(['permission:accounts.manage', 'throttle:60,1']);
+            Route::post('patients/{id}/charges', [AccountController::class, 'storeCharge'])->whereNumber('id')->middleware(['permission:accounts.manage', 'throttle:60,1,post-patients-x-charges:']);
+            Route::post('patients/{id}/payments', [AccountController::class, 'storePayment'])->whereNumber('id')->middleware(['permission:accounts.manage', 'throttle:60,1,post-patients-x-payments:']);
         });
 
         // Expenses
         Route::get('expenses', [ExpenseController::class, 'index'])->middleware('permission:expenses.view|expenses.manage');
-        Route::get('expenses/export', [ExpenseController::class, 'export'])->middleware(['permission:expenses.view|expenses.manage', 'throttle:30,1']);
-        Route::post('expenses', [ExpenseController::class, 'store'])->middleware(['permission:expenses.manage', 'throttle:60,1']);
+        Route::get('expenses/export', [ExpenseController::class, 'export'])->middleware(['permission:expenses.view|expenses.manage', 'throttle:30,1,get-expenses-export:']);
+        Route::post('expenses', [ExpenseController::class, 'store'])->middleware(['permission:expenses.manage', 'throttle:60,1,post-expenses:']);
         Route::post('expenses/categories', [ExpenseController::class, 'storeCategory'])->middleware('permission:expenses.manage');
 
         // Staff
@@ -117,9 +120,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('staff/{id}', [StaffController::class, 'update'])->whereNumber('id')->middleware('permission:staff.manage');
         Route::put('staff/{id}/password', [StaffController::class, 'resetPassword'])->whereNumber('id')->middleware('permission:staff.manage');
         Route::get('staff/{id}/documents', [DocumentController::class, 'staffIndex'])->whereNumber('id')->middleware('permission:staff.manage');
-        Route::post('staff/{id}/documents', [DocumentController::class, 'staffUpload'])->whereNumber('id')->middleware(['permission:staff.manage', 'throttle:30,1']);
+        Route::post('staff/{id}/documents', [DocumentController::class, 'staffUpload'])->whereNumber('id')->middleware(['permission:staff.manage', 'throttle:30,1,post-staff-x-documents:']);
         Route::get('staff/{id}/photo', [DocumentController::class, 'staffPhoto'])->whereNumber('id');
-        Route::post('staff/{id}/photo', [DocumentController::class, 'staffPhotoUpload'])->whereNumber('id')->middleware(['permission:staff.manage', 'throttle:30,1']);
+        Route::post('staff/{id}/photo', [DocumentController::class, 'staffPhotoUpload'])->whereNumber('id')->middleware(['permission:staff.manage', 'throttle:30,1,post-staff-x-photo:']);
         Route::delete('staff/{id}/photo', [DocumentController::class, 'staffPhotoDelete'])->whereNumber('id')->middleware('permission:staff.manage');
 
         // Roles
@@ -131,9 +134,9 @@ Route::middleware('auth:sanctum')->group(function () {
         // Settings
         Route::get('settings', [SettingsController::class, 'show'])->middleware('permission:settings.manage');
         Route::put('settings/general', [SettingsController::class, 'updateGeneral'])->middleware('permission:settings.manage');
-        Route::post('settings/email/test', [SettingsController::class, 'testEmail'])->middleware(['permission:settings.manage', 'throttle:5,1']);
+        Route::post('settings/email/test', [SettingsController::class, 'testEmail'])->middleware(['permission:settings.manage', 'throttle:5,1,post-settings-email-test:']);
         Route::put('settings/branding', [SettingsController::class, 'updateBranding'])->middleware('permission:settings.manage');
-        Route::post('settings/{kind}', [SettingsController::class, 'uploadImage'])->whereIn('kind', ['logo', 'watermark'])->middleware(['permission:settings.manage', 'throttle:20,1']);
+        Route::post('settings/{kind}', [SettingsController::class, 'uploadImage'])->whereIn('kind', ['logo', 'watermark'])->middleware(['permission:settings.manage', 'throttle:20,1,post-settings-x:']);
         Route::delete('settings/{kind}', [SettingsController::class, 'deleteImage'])->whereIn('kind', ['logo', 'watermark'])->middleware('permission:settings.manage');
 
         Route::get('audit-logs', [AuditLogController::class, 'index'])->middleware('permission:audit.view');
@@ -142,9 +145,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('support/options', [SupportController::class, 'options']);
         Route::get('support/unread', [SupportController::class, 'unread']);
         Route::get('support', [SupportController::class, 'index']);
-        Route::post('support', [SupportController::class, 'store'])->middleware('throttle:10,1');
+        Route::post('support', [SupportController::class, 'store'])->middleware('throttle:10,1,post-support:');
         Route::get('support/{id}', [SupportController::class, 'show'])->whereNumber('id');
-        Route::post('support/{id}/reply', [SupportController::class, 'reply'])->whereNumber('id')->middleware('throttle:30,1');
+        Route::post('support/{id}/reply', [SupportController::class, 'reply'])->whereNumber('id')->middleware('throttle:30,1,post-support-x-reply:');
         Route::post('support/{id}/close', [SupportController::class, 'close'])->whereNumber('id');
         Route::get('support/attachments/{id}', [SupportController::class, 'attachment'])->whereNumber('id');
     });

@@ -9,7 +9,7 @@
         <IconField class="flex-1 min-w-[220px]"><InputIcon class="pi pi-search" /><InputText v-model="q" placeholder="Search name, code or email" @input="debounced" /></IconField>
         <SelectButton v-model="status" :options="statusOptions" optionLabel="l" optionValue="v" @change="load(1)" />
       </div>
-      <DataTable :value="rows" :loading="loading" lazy paginator :rows="meta.per_page || 15" :totalRecords="meta.total || 0" @page="(e) => load(e.page + 1)" rowHover @row-click="(e) => $router.push(`/platform/rehabs/${e.data.id}`)" class="cursor-pointer">
+      <DataTable :value="rows" :loading="loading" lazy paginator :first="((meta.current_page || 1) - 1) * (meta.per_page || 15)" :rows="meta.per_page || 15" :totalRecords="meta.total || 0" @page="(e) => load(e.page + 1)" rowHover @row-click="(e) => $router.push(`/platform/rehabs/${e.data.id}`)" class="cursor-pointer">
         <template #empty><EmptyState icon="pi-building" title="No rehabs found" /></template>
         <Column header="Rehab"><template #body="{ data }">
           <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 grid place-items-center font-semibold text-xs">{{ data.code }}</div>
@@ -72,6 +72,7 @@ import { useToast } from 'primevue/usetoast'
 import EmptyState from '@/components/EmptyState.vue'
 import SubscriptionTag from '@/components/platform/SubscriptionTag.vue'
 import Field from '@/components/Field.vue'
+import { openedFromHistory, usePageMemory } from '@/utils/nav'
 import http from '@/api/http'
 import { date, label } from '@/utils/format'
 
@@ -82,14 +83,16 @@ const showCreate = ref(false); const busy = ref(false); const errors = ref({})
 const blank = () => ({ name: '', name_ne: '', code: '', email: '', phone: '', address: '', pan_vat_number: '', admin_name: '', admin_email: '', admin_phone: '', admin_password: '', admin_password_confirmation: '' })
 const form = reactive(blank())
 
+const saved = usePageMemory('rehabs', () => ({ q: q.value, status: status.value, page: meta.value?.current_page }), (s) => { q.value = s.q; status.value = s.status })
+let seq = 0 // only the newest answer is shown when searches overlap
 async function load(page = 1) {
-  loading.value = true
-  try { const r = await http.get('/platform/rehabs', { params: { page, q: q.value, status: status.value } }); rows.value = r.data; meta.value = r.meta } finally { loading.value = false }
+  loading.value = true; const my = ++seq
+  try { const r = await http.get('/platform/rehabs', { params: { page, q: q.value, status: status.value } }); if (my !== seq) return; rows.value = r.data; meta.value = r.meta } finally { if (my === seq) loading.value = false }
 }
 let t; function debounced() { clearTimeout(t); t = setTimeout(() => load(1), 300) }
 function openCreate() { Object.assign(form, blank()); errors.value = {}; showCreate.value = true }
 async function create() {
-  busy.value = true; errors.value = {}
+  if (busy.value) return; busy.value = true; errors.value = {}
   try {
     const r = await http.post('/platform/rehabs', { ...form, code: form.code.toUpperCase() })
     showCreate.value = false
@@ -97,5 +100,5 @@ async function create() {
     router.push(`/platform/rehabs/${r.data.rehab.id}`)
   } catch (e) { errors.value = e.errors; if (!Object.keys(e.errors).length) toast.add({ severity: 'error', summary: 'Not created', detail: e.message }) } finally { busy.value = false }
 }
-onMounted(() => { load(); if (route.query.new) openCreate() })
+onMounted(() => { load(saved.page || 1); if (route.query.new && !openedFromHistory()) openCreate() })
 </script>

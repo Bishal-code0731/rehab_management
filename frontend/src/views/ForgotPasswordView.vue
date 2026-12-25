@@ -20,7 +20,7 @@ import AuthShell from '@/components/AuthShell.vue'
 import http from '@/api/http'
 const email = ref(''); const busy = ref(false); const done = ref(''); const error = ref('')
 async function submit() {
-  busy.value = true; error.value = ''
+  if (busy.value) return; busy.value = true; error.value = ''
   try { const r = await http.post('/auth/forgot-password', { email: email.value }); done.value = r.message } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 </script>

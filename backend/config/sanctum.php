@@ -18,12 +18,16 @@ return [
     |
     */
 
-    'stateful' => explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
-        '%s%s',
-        'localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
-        Sanctum::currentApplicationUrlWithPort(),
-        // Sanctum::currentRequestHost(),
-    ))),
+    // The site's own address (APP_URL, FRONTEND_URL) always counts, so a forgotten SANCTUM_STATEFUL_DOMAINS
+    // cannot make sign-in fail with "session expired" after a deployment.
+    'stateful' => array_values(array_unique(array_filter([
+        ...array_map('trim', explode(',', (string) env('SANCTUM_STATEFUL_DOMAINS', 'localhost,127.0.0.1,::1'))),
+        ...array_map(function (string $url) {
+            $u = parse_url($url);
+
+            return empty($u['host']) ? null : $u['host'].(isset($u['port']) ? ':'.$u['port'] : '');
+        }, [(string) env('APP_URL', ''), (string) env('FRONTEND_URL', '')]),
+    ]))),
 
     /*
     |--------------------------------------------------------------------------

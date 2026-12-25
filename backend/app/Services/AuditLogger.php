@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 /** Writes "who did what, to which record, from where" rows. Never stores passwords, tokens or file contents. */
 class AuditLogger
 {
-    private const REDACT = ['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'smtp_password', 'idempotency_key'];
+    private const REDACT = ['password', 'two_factor_secret', 'fixed_otp_hash', 'two_factor_recovery_codes', 'remember_token', 'smtp_password', 'idempotency_key'];
 
     public function __construct(private CurrentRehab $current) {}
 

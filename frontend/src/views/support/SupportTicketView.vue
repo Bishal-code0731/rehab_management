@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-6">
-    <router-link :to="base" class="inline-flex items-center gap-2 text-sm text-slate-500 hover:text-teal-700"><i class="pi pi-arrow-left text-xs" /> {{ platform ? 'Support inbox' : 'Help & support' }}</router-link>
+    <BackLink :to="base" class="inline-flex items-center gap-2 text-sm text-slate-500 hover:text-teal-700"><i class="pi pi-arrow-left text-xs" /> {{ platform ? 'Support inbox' : 'Help & support' }}</BackLink>
 
     <div v-if="loading && !t" class="card card-pad"><Skeleton height="2rem" class="mb-3" /><Skeleton height="8rem" /></div>
     <div v-else-if="t" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -66,6 +66,7 @@
         </div>
       </aside>
     </div>
+    <div v-else class="card"><EmptyState icon="pi-exclamation-triangle" title="Could not load this ticket" :text="loadError" /></div>
   </div>
 </template>
 
@@ -82,6 +83,8 @@ import Field from '@/components/Field.vue'
 import TicketTags from '@/components/support/TicketTags.vue'
 import TicketThread from '@/components/support/TicketThread.vue'
 import AttachPicker from '@/components/support/AttachPicker.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import BackLink from '@/components/BackLink.vue'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { useSupport, newKey } from '@/stores/support'
@@ -103,19 +106,20 @@ const t = ref(null); const loading = ref(false); const busy = ref(false); const 
 const reply = reactive({ body: '', files: [], status: 'waiting', key: newKey() })
 const manage = reactive({ status: 'open', priority: 'normal' })
 
+const loadError = ref('')
 async function load() {
-  loading.value = true
+  loading.value = true; loadError.value = ''
   try {
     t.value = (await http.get(api.value)).data
     manage.status = t.value.status; manage.priority = t.value.priority
     support.refresh(true)
-  } catch (e) { toast.add({ severity: 'error', summary: e.message, life: 4000 }) } finally { loading.value = false }
+  } catch (e) { loadError.value = e.status === 404 ? 'This ticket was not found.' : e.message } finally { loading.value = false }
 }
 
 async function send() {
   errors.value = {}
   if (reply.body.trim().length < 2) { errors.value.body = 'Write a reply first.'; return }
-  busy.value = true
+  if (busy.value) return; busy.value = true
   const fd = new FormData()
   fd.append('body', reply.body.trim()); fd.append('idempotency_key', reply.key)
   if (platform.value) fd.append('status', reply.status)
@@ -134,7 +138,7 @@ async function send() {
 }
 
 async function saveManage() {
-  saving.value = true
+  if (saving.value) return; saving.value = true
   try {
     const r = await http.put(api.value, { status: manage.status, priority: manage.priority })
     toast.add({ severity: 'success', summary: r.message, life: 2500 }); await load()

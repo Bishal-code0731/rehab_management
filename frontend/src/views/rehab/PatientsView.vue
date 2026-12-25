@@ -116,6 +116,7 @@ import InputIcon from 'primevue/inputicon'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import EmptyState from '@/components/EmptyState.vue'
+import { usePageMemory } from '@/utils/nav'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { adToBs, date, label, initials } from '@/utils/format'
@@ -137,14 +138,16 @@ const categoryLabel = (c) => (options.value.categories || {})[c] || label(c)
 // created_at is an ISO timestamp; show the local calendar day.
 const localDay = (iso) => { if (!iso) return ''; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
 
+const saved = usePageMemory('patients', () => ({ ...filters, page: meta.value?.current_page }), ({ page, ...f }) => Object.assign(filters, f))
+let seq = 0 // only the newest answer is shown when searches overlap
 async function load(page = 1) {
-  loading.value = true
+  loading.value = true; const my = ++seq
   try {
-    const r = await http.get('/patients', { params: { page, view: view.value, q: filters.q || undefined, program: filters.program || undefined, category: filters.category || undefined, referral: filters.referral || undefined } })
+    const r = await http.get('/patients', { params: { page, view: view.value, q: filters.q || undefined, program: filters.program || undefined, category: filters.category || undefined, referral: filters.referral || undefined } }); if (my !== seq) return
     rows.value = r.data; meta.value = r.meta || {}
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Could not load patients', detail: e.message, life: 5000 })
-  } finally { loading.value = false }
+  } finally { if (my === seq) loading.value = false }
 }
 // The view tab lives in the URL (dashboard links use /patients?view=active).
 function setView(v) {
@@ -172,6 +175,6 @@ function remove(p) {
 
 onMounted(() => {
   http.get('/patients/options').then((r) => (options.value = r.data)).catch(() => {})
-  load(1)
+  load(saved.page || 1)
 })
 </script>

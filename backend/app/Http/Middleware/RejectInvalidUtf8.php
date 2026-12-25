@@ -8,6 +8,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Rejects request text that is not valid UTF-8 (e.g. pasted from a badly encoded file or sent by a broken client)
+ * and list-style address parameters (?q[]=x), which no screen uses,
  * with a clear 422, instead of letting it reach the database and fail with a server error.
  */
 class RejectInvalidUtf8
@@ -21,6 +22,9 @@ class RejectInvalidUtf8
                 $bad = true;
             }
         });
+        if (array_filter($request->query->all(), 'is_array')) {
+            return response()->json(['success' => false, 'message' => 'The search or filter in the address is not valid.', 'errors' => (object) []], 422);
+        }
         if ($bad) {
             return response()->json(['success' => false, 'message' => 'Some text has characters that cannot be saved. Please retype it and try again.', 'errors' => (object) []], 422);
         }

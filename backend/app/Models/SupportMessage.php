@@ -14,7 +14,9 @@ class SupportMessage extends Model
     public const UPDATED_AT = null;
 
     protected $fillable = ['ticket_id', 'user_id', 'is_platform', 'body', 'idempotency_key'];
+
     protected $hidden = ['idempotency_key'];
+
     protected $casts = ['is_platform' => 'boolean'];
 
     public function author(): BelongsTo

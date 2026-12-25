@@ -14,6 +14,7 @@ use App\Support\CurrentRehab;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /** System Settings for one rehab: numbering, registration options, Gmail SMTP, branding (logo, watermark, language). */
@@ -43,18 +44,18 @@ class SettingsController extends Controller
         $to = $request->user()->email;
         $rehab = $this->current->require();
         $ok = $mailer->send('smtp_test', $to, new SimpleMail(
-            'Test email from ' . $rehab->name,
+            'Test email from '.$rehab->name,
             'Email is working',
             ['This is a test from the Rehabilitation Management System.', 'If you can read this, password reset and notification emails will reach your staff.'],
             null, null, $rehab->name,
         ));
-        $this->audit->log('smtp_tested', 'Sent a test email (' . ($ok ? 'ok' : 'failed') . ')');
+        $this->audit->log('smtp_tested', 'Sent a test email ('.($ok ? 'ok' : 'failed').')');
         if ($ok) {
-            return $this->ok(['to' => $to], 'Test email sent to ' . $to . '. Check the inbox (and spam folder).');
+            return $this->ok(['to' => $to], 'Test email sent to '.$to.'. Check the inbox (and spam folder).');
         }
         $last = EmailLog::query()->where('type', 'smtp_test')->latest('id')->first();
 
-        return $this->fail('Test email failed: ' . mb_substr((string) ($last?->error ?? 'unknown error'), 0, 300));
+        return $this->fail('Test email failed: '.mb_substr((string) ($last?->error ?? 'unknown error'), 0, 300));
     }
 
     public function updateGeneral(Request $request): JsonResponse
@@ -66,7 +67,7 @@ class SettingsController extends Controller
             'referral_sources' => ['nullable', 'string', 'max:3000'],
             'smtp_enabled' => ['required', 'boolean'],
             'smtp_host' => ['required_if:smtp_enabled,true', 'nullable', 'string', 'max:160'],
-            'smtp_port' => ['required_if:smtp_enabled,true', 'nullable', 'integer', 'min:1', 'max:65535'],
+            'smtp_port' => ['required_if:smtp_enabled,true', 'nullable', 'integer', Rule::in([25, 465, 587, 2525])],
             'smtp_encryption' => ['required', Rule::in(['tls', 'ssl', 'none'])],
             'smtp_username' => ['nullable', 'string', 'max:160'],
             'smtp_password' => ['nullable', 'string', 'max:200'],
@@ -75,8 +76,12 @@ class SettingsController extends Controller
         ], [
             'staff_id_prefix.regex' => 'Use 1–6 letters or numbers (for example ST).',
             'patient_code_start.min' => 'The starting patient code must be six digits.', 'patient_code_start.max' => 'The starting patient code must be six digits.',
+            'smtp_port.in' => 'Use a mail port: 587, 465, 2525 or 25.',
             'smtp_host.required_if' => 'Enter the SMTP host to turn on email.', 'smtp_from_email.required_if' => 'Enter the From email to turn on email.',
         ]);
+        if ($data['smtp_enabled'] && ($problem = self::smtpHostProblem((string) $data['smtp_host']))) {
+            throw ValidationException::withMessages(['smtp_host' => $problem]);
+        }
         $data['staff_id_prefix'] = strtoupper($data['staff_id_prefix']);
         $data['smtp_enabled'] = $data['smtp_enabled'] ? '1' : '0';
         $data['smtp_password'] = isset($data['smtp_password']) ? preg_replace('/\s+/', '', $data['smtp_password']) : null; // Gmail app passwords are shown with spaces
@@ -85,6 +90,20 @@ class SettingsController extends Controller
         $this->audit->log('settings_updated', 'Updated general system settings', null, ['keys' => array_keys(collect($data)->except('smtp_password')->all())]);
 
         return $this->ok($this->settings->publicView(), 'Settings saved.');
+    }
+
+    /** The server connects to this host, so it must be a public mail server, never a machine inside our own network. */
+    private static function smtpHostProblem(string $host): ?string
+    {
+        if (! preg_match('/^[A-Za-z0-9.-]+$/', $host)) {
+            return 'Enter a mail server name such as smtp.gmail.com.';
+        }
+        $ip = filter_var($host, FILTER_VALIDATE_IP) ?: gethostbyname($host);
+        if (filter_var($ip, FILTER_VALIDATE_IP) && ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return 'This mail server address is not allowed. Use a public mail server such as smtp.gmail.com.';
+        }
+
+        return null;
     }
 
     public function updateBranding(Request $request): JsonResponse
@@ -116,9 +135,9 @@ class SettingsController extends Controller
             $this->files->delete($this->settings->get('watermark_path'));
             $this->settings->set(['watermark_path' => $path]);
         }
-        $this->audit->log('branding_' . $kind . '_uploaded', 'Uploaded a new ' . $kind);
+        $this->audit->log('branding_'.$kind.'_uploaded', 'Uploaded a new '.$kind);
 
-        return $this->ok(self::branding(), ucfirst($kind) . ' saved.');
+        return $this->ok(self::branding(), ucfirst($kind).' saved.');
     }
 
     public function deleteImage(string $kind): JsonResponse
@@ -132,9 +151,9 @@ class SettingsController extends Controller
             $this->files->delete($this->settings->get('watermark_path'));
             $this->settings->set(['watermark_path' => '']);
         }
-        $this->audit->log('branding_' . $kind . '_removed', 'Removed the ' . $kind);
+        $this->audit->log('branding_'.$kind.'_removed', 'Removed the '.$kind);
 
-        return $this->ok(self::branding(), ucfirst($kind) . ' removed.');
+        return $this->ok(self::branding(), ucfirst($kind).' removed.');
     }
 
     /** Logo and watermark images, for any signed-in user of the rehab. */
@@ -162,8 +181,8 @@ class SettingsController extends Controller
             'name' => $s['brand_language'] === 'ne' && $rehab->name_ne ? $rehab->name_ne : $rehab->name,
             'tagline' => $s['brand_language'] === 'ne' ? $s['tagline_ne'] : $s['tagline_en'],
             'tagline_en' => $s['tagline_en'], 'tagline_ne' => $s['tagline_ne'],
-            'logo_url' => $rehab->logo_path ? ('/api/branding/logo') . '?v=' . $v : null,
-            'watermark_url' => $s['watermark_path'] ? ('/api/branding/watermark') . '?v=' . md5($s['watermark_path']) : null,
+            'logo_url' => $rehab->logo_path ? ('/api/branding/logo').'?v='.$v : null,
+            'watermark_url' => $s['watermark_path'] ? ('/api/branding/watermark').'?v='.md5($s['watermark_path']) : null,
             'watermark_size' => (int) $s['watermark_size'], 'watermark_opacity' => (float) $s['watermark_opacity'],
             'watermark_position' => $s['watermark_position'],
         ];

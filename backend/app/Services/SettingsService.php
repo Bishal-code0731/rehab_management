@@ -74,7 +74,7 @@ class SettingsService
     {
         $all = $this->all();
         foreach (self::SECRET_KEYS as $key) {
-            $all[$key . '_set'] = $all[$key] !== '';
+            $all[$key.'_set'] = $all[$key] !== '';
             unset($all[$key]);
         }
 

@@ -9,6 +9,7 @@ use App\Services\AuditLogger;
 use App\Services\FileStore;
 use App\Services\SupportService;
 use App\Support\CurrentRehab;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -44,7 +45,7 @@ class SupportController extends Controller
             $q->where('status', $status);
         }
         if ($term = trim((string) $request->query('q'))) {
-            $q->where(fn ($w) => $w->where('subject', 'like', '%' . addcslashes($term, '%_\\') . '%')->orWhere('ticket_code', $term));
+            $q->where(fn ($w) => $w->where('subject', 'like', '%'.addcslashes($term, '%_\\').'%')->orWhere('ticket_code', $term));
         }
         $page = $q->orderByDesc('last_activity_at')->paginate($this->perPage());
         $reads = $this->support->readsFor($user, collect($page->items())->pluck('id')->all());
@@ -67,11 +68,11 @@ class SupportController extends Controller
             'category' => ['required', Rule::in(array_keys(SupportTicket::CATEGORIES))],
             'priority' => ['required', Rule::in(array_keys(SupportTicket::PRIORITIES))],
             'body' => ['required', 'string', 'min:10', 'max:5000'],
-            'files' => ['nullable', 'array', 'max:' . SupportService::MAX_FILES],
+            'files' => ['nullable', 'array', 'max:'.SupportService::MAX_FILES],
             'files.*' => ['file', SupportService::FILE_RULE],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
         ], [
-            'files.max' => 'Attach up to ' . SupportService::MAX_FILES . ' files.',
+            'files.max' => 'Attach up to '.SupportService::MAX_FILES.' files.',
             'files.*.mimes' => 'Attach screenshots (JPG, PNG, WEBP) or PDF only.',
             'files.*.max' => 'Each file must be 5 MB or smaller.',
         ]);
@@ -80,23 +81,32 @@ class SupportController extends Controller
 
         // Same form submitted twice (double click, retry after a timeout): return the first ticket.
         if ($key && ($existing = SupportTicket::query()->where('idempotency_key', $key)->first())) {
-            return $this->ok(['id' => $existing->id, 'ticket_code' => $existing->ticket_code], 'Ticket ' . $existing->ticket_code . ' raised.');
+            return $this->ok(['id' => $existing->id, 'ticket_code' => $existing->ticket_code], 'Ticket '.$existing->ticket_code.' raised.');
         }
 
-        $ticket = DB::transaction(function () use ($data, $user, $key) {
-            $t = SupportTicket::query()->create([
-                'user_id' => $user->id, 'subject' => trim($data['subject']), 'category' => $data['category'],
-                'priority' => $data['priority'], 'status' => 'open', 'last_activity_at' => now(), 'idempotency_key' => $key,
-            ]);
-            $t->forceFill(['ticket_code' => 'TKT-' . str_pad((string) $t->id, 5, '0', STR_PAD_LEFT)])->save();
+        try {
+            $ticket = DB::transaction(function () use ($data, $user, $key) {
+                $t = SupportTicket::query()->create([
+                    'user_id' => $user->id, 'subject' => trim($data['subject']), 'category' => $data['category'],
+                    'priority' => $data['priority'], 'status' => 'open', 'last_activity_at' => now(), 'idempotency_key' => $key,
+                ]);
+                $t->forceFill(['ticket_code' => 'TKT-'.str_pad((string) $t->id, 5, '0', STR_PAD_LEFT)])->save();
 
-            return $t;
-        });
-        $this->support->addMessage($ticket, $user, trim($data['body']), $request->file('files', []), $key ? $key . ':first' : null);
-        $this->audit->log('support_ticket_created', 'Raised support ticket ' . $ticket->ticket_code . ': ' . $ticket->subject, $ticket);
+                return $t;
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            $existing = $key ? SupportTicket::query()->where('idempotency_key', $key)->first() : null;
+            if (! $existing) {
+                throw $e;
+            }
+
+            return $this->ok(['id' => $existing->id, 'ticket_code' => $existing->ticket_code], 'Ticket '.$existing->ticket_code.' raised.');
+        }
+        $this->support->addMessage($ticket, $user, trim($data['body']), $request->file('files', []), $key ? $key.':first' : null);
+        $this->audit->log('support_ticket_created', 'Raised support ticket '.$ticket->ticket_code.': '.$ticket->subject, $ticket);
         $this->support->notifyPlatform($ticket->fresh(), $this->current->require(), true);
 
-        return $this->created(['id' => $ticket->id, 'ticket_code' => $ticket->ticket_code], 'Ticket ' . $ticket->ticket_code . ' raised. The support team has been notified.');
+        return $this->created(['id' => $ticket->id, 'ticket_code' => $ticket->ticket_code], 'Ticket '.$ticket->ticket_code.' raised. The support team has been notified.');
     }
 
     public function show(Request $request, int $id): JsonResponse
@@ -119,16 +129,16 @@ class SupportController extends Controller
         }
         $data = $request->validate([
             'body' => ['required', 'string', 'min:2', 'max:5000'],
-            'files' => ['nullable', 'array', 'max:' . SupportService::MAX_FILES],
+            'files' => ['nullable', 'array', 'max:'.SupportService::MAX_FILES],
             'files.*' => ['file', SupportService::FILE_RULE],
             'idempotency_key' => ['nullable', 'string', 'max:64'],
         ], [
-            'files.max' => 'Attach up to ' . SupportService::MAX_FILES . ' files.',
+            'files.max' => 'Attach up to '.SupportService::MAX_FILES.' files.',
             'files.*.mimes' => 'Attach screenshots (JPG, PNG, WEBP) or PDF only.',
             'files.*.max' => 'Each file must be 5 MB or smaller.',
         ]);
         $this->support->addMessage($ticket, $request->user(), trim($data['body']), $request->file('files', []), $data['idempotency_key'] ?? null);
-        $this->audit->log('support_ticket_replied', 'Replied on support ticket ' . $ticket->ticket_code, $ticket);
+        $this->audit->log('support_ticket_replied', 'Replied on support ticket '.$ticket->ticket_code, $ticket);
         $this->support->notifyPlatform($ticket->fresh(), $this->current->require(), false);
 
         return $this->ok(null, 'Reply sent.');
@@ -140,7 +150,7 @@ class SupportController extends Controller
         $ticket = $this->visible($request)->findOrFail($id);
         if ($ticket->status !== 'closed') {
             $ticket->forceFill(['status' => 'closed', 'resolved_at' => $ticket->resolved_at ?? now()])->save();
-            $this->audit->log('support_ticket_closed', 'Closed support ticket ' . $ticket->ticket_code, $ticket);
+            $this->audit->log('support_ticket_closed', 'Closed support ticket '.$ticket->ticket_code, $ticket);
         }
 
         return $this->ok(null, 'Ticket closed.');

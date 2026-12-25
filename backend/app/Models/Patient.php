@@ -13,6 +13,7 @@ class Patient extends Model
     use BelongsToRehab;
 
     public const GENDERS = ['male', 'female', 'other'];
+
     public const RELATIONSHIPS = ['Father', 'Mother', 'Brother', 'Sister', 'Spouse', 'Son', 'Daughter', 'Guardian', 'Relative', 'Friend', 'Other'];
 
     protected $fillable = [

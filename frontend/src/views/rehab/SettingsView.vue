@@ -266,7 +266,7 @@ async function testEmail() {
   finally { testingEmail.value = false }
 }
 async function saveGeneral() {
-  savingGeneral.value = true; gErrors.value = {}
+  if (savingGeneral.value) return; savingGeneral.value = true; gErrors.value = {}
   const body = { ...general, smtp_enabled: !!general.smtp_enabled }
   if (!body.smtp_password) delete body.smtp_password
   try {
@@ -287,7 +287,7 @@ async function refreshLogs() {
 }
 
 async function saveBranding() {
-  savingBrand.value = true; bErrors.value = {}
+  if (savingBrand.value) return; savingBrand.value = true; bErrors.value = {}
   try {
     const r = await http.put('/settings/branding', brand)
     branding.value = r.data || branding.value

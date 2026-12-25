@@ -21,7 +21,7 @@ const auth = useAuth(); const toast = useToast()
 const form = reactive({ current_password: '', password: '', password_confirmation: '' })
 const errors = ref({}); const busy = ref(false)
 async function submit() {
-  busy.value = true; errors.value = {}
+  if (busy.value) return; busy.value = true; errors.value = {}
   try {
     const r = await http.put('/profile/password', form)
     auth.setUser(r.data); toast.add({ severity: 'success', summary: 'Password changed', detail: r.message, life: 3500 })

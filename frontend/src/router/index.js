@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth } from '@/stores/auth'
+import { installNav, restoreScroll } from '@/utils/nav'
 
 const rehab = (path, name, component, perm) => ({ path, name, component, meta: { area: 'rehab', perm } })
 
@@ -29,7 +30,7 @@ const routes = [
     component: () => import('@/layouts/AppLayout.vue'),
     meta: { auth: true, area: 'rehab' },
     children: [
-      { path: '', name: 'home', component: () => import('@/views/rehab/HomeRedirect.vue') },
+      { path: '', name: 'home', redirect: '/dashboard' },
       rehab('support', 'support', () => import('@/views/support/SupportListView.vue')),
       rehab('support/:id(\\d+)', 'support-ticket', () => import('@/views/support/SupportTicketView.vue')),
       rehab('dashboard', 'dashboard', () => import('@/views/rehab/DashboardView.vue')),
@@ -55,7 +56,8 @@ const routes = [
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
-const router = createRouter({ history: createWebHistory(import.meta.env.BASE_URL), routes, scrollBehavior: () => ({ top: 0 }) })
+const router = createRouter({ history: createWebHistory(import.meta.env.BASE_URL), routes, scrollBehavior: (to, from, saved) => restoreScroll(router, to, saved) })
+installNav(router)
 
 router.beforeEach(async (to) => {
   const auth = useAuth()

@@ -7,6 +7,15 @@ use Illuminate\Http\JsonResponse;
 /** Every API response uses one envelope: { success, message, data, meta? }. */
 abstract class Controller
 {
+    /** Phone numbers: digits (English or Nepali), spaces and + - ( ) . , / — 6 to 40 characters. */
+    protected const PHONE = 'regex:/^[\p{Nd}+\-\s().,\/]{6,40}$/u';
+
+    /** Search text for LIKE, with % and _ taken literally. */
+    protected static function like(string $text): string
+    {
+        return '%'.addcslashes($text, '%_\\').'%';
+    }
+
     protected function ok(mixed $data = null, string $message = 'OK', int $status = 200, ?array $meta = null): JsonResponse
     {
         $body = ['success' => true, 'message' => $message, 'data' => $data];
@@ -28,7 +37,7 @@ abstract class Controller
     }
 
     /** Paginator → { data: items, meta: {...} } */
-    protected function paginated($paginator, callable $map = null, string $message = 'OK'): JsonResponse
+    protected function paginated($paginator, ?callable $map = null, string $message = 'OK'): JsonResponse
     {
         $items = collect($paginator->items());
         if ($map) {

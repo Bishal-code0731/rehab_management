@@ -61,10 +61,10 @@ class AuthController extends Controller
         return $this->ok(self::profile($request->user()));
     }
 
-    public function forgotPassword(Request $request, RehabMailer $mailer, CurrentRehab $current): JsonResponse
+    public function forgotPassword(Request $request): JsonResponse
     {
         $data = $request->validate(['email' => ['required', 'email', 'max:160']]);
-        $key = 'pw-reset:' . $request->ip();
+        $key = 'pw-reset:'.$request->ip();
         if (RateLimiter::tooManyAttempts($key, 5)) {
             throw ValidationException::withMessages(['email' => 'Too many requests. Please wait a few minutes.']);
         }
@@ -74,20 +74,21 @@ class AuthController extends Controller
         if ($user) {
             $token = Str::random(64);
             DB::table('password_reset_tokens')->updateOrInsert(['email' => $user->email], ['token' => Hash::make($token), 'created_at' => now()]);
-            $url = rtrim(config('app.frontend_url'), '/') . '/reset-password?token=' . $token . '&email=' . urlencode($user->email);
+            $url = rtrim(config('app.frontend_url'), '/').'/reset-password?token='.$token.'&email='.urlencode($user->email);
             $mail = new SimpleMail(
                 'Reset your password',
                 'Password reset request',
-                ['Hello ' . $user->name . ',', 'We received a request to reset your password. This link is valid for 60 minutes.', 'If you did not ask for this, you can ignore this email.'],
+                ['Hello '.$user->name.',', 'We received a request to reset your password. This link is valid for 60 minutes.', 'If you did not ask for this, you can ignore this email.'],
                 'Choose a new password',
                 $url,
                 $user->rehab?->name,
             );
-            if ($user->rehab) {
-                $current->runAs($user->rehab, fn () => $mailer->send('password_reset', $user->email, $mail));
-            } else {
-                $mailer->send('password_reset', $user->email, $mail);
-            }
+            // Sent after the answer, so the response time does not reveal whether the email exists.
+            $rehab = $user->rehab;
+            $to = $user->email;
+            defer(fn () => $rehab
+                ? app(CurrentRehab::class)->runAs($rehab, fn () => app(RehabMailer::class)->send('password_reset', $to, $mail))
+                : app(RehabMailer::class)->send('password_reset', $to, $mail));
         }
 
         // Same answer whether or not the email exists, so accounts cannot be discovered.
@@ -139,7 +140,7 @@ class AuthController extends Controller
             'phone' => $user->phone,
             'staff_code' => $user->staff_code,
             'designation' => $user->designation,
-            'photo_url' => $user->photo_path ? ('/api/staff/' . $user->id . '/photo') : null,
+            'photo_url' => $user->photo_path ? ('/api/staff/'.$user->id.'/photo') : null,
             'locale' => $user->locale,
             'notify_new_patient' => $user->notify_new_patient,
             'roles' => $roles,
@@ -162,8 +163,8 @@ class AuthController extends Controller
                 'address' => $rehab->address,
                 'phone' => $rehab->phone,
                 'email' => $rehab->email,
-                'logo_url' => $rehab->logo_path ? ('/api/branding/logo') . '?v=' . $rehab->updated_at?->timestamp : null,
-                'branding' => \App\Http\Controllers\Api\SettingsController::branding(),
+                'logo_url' => $rehab->logo_path ? ('/api/branding/logo').'?v='.$rehab->updated_at?->timestamp : null,
+                'branding' => SettingsController::branding(),
             ] : null,
         ];
     }

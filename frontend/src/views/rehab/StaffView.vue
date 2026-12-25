@@ -9,7 +9,7 @@
         <IconField class="flex-1 min-w-[220px]"><InputIcon class="pi pi-search" /><InputText v-model="q" placeholder="Search name, email or staff ID" aria-label="Search staff" @input="debounced" /></IconField>
         <SelectButton v-model="status" :options="[{ l: 'Active', v: '' }, { l: 'Inactive', v: 'inactive' }, { l: 'All', v: 'all' }]" optionLabel="l" optionValue="v" :allowEmpty="false" @change="load(1)" />
       </div>
-      <DataTable :value="rows" :loading="loading" lazy paginator :rows="meta.per_page || 15" :totalRecords="meta.total || 0" @page="(e) => load(e.page + 1)" rowHover>
+      <DataTable :value="rows" :loading="loading" lazy paginator :first="((meta.current_page || 1) - 1) * (meta.per_page || 15)" :rows="meta.per_page || 15" :totalRecords="meta.total || 0" @page="(e) => load(e.page + 1)" rowHover>
         <template #empty><EmptyState icon="pi-id-card" title="No staff found" :text="q ? 'Try a different search.' : ''" /></template>
         <Column header="Staff member"><template #body="{ data }">
           <button type="button" class="flex items-center gap-3 text-left group" :aria-label="`Open profile of ${data.name}`" @click="openProfile(data)">
@@ -167,6 +167,7 @@ import Field from '@/components/Field.vue'
 import AddressPicker from '@/components/AddressPicker.vue'
 import PhotoInput from '@/components/PhotoInput.vue'
 import FileManager from '@/components/FileManager.vue'
+import { usePageMemory } from '@/utils/nav'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { date, dateTime, initials, today } from '@/utils/format'
@@ -184,11 +185,13 @@ const docs = ref([]); const docsLoading = ref(false)
 
 const blankAddress = { province: null, district: null, local_level_code: null, ward_number: null, tole: '' }
 
+const saved = usePageMemory('staff', () => ({ q: q.value, status: status.value, page: meta.value?.current_page }), (s) => { q.value = s.q; status.value = s.status })
+let seq = 0 // only the newest answer is shown when searches overlap
 async function load(page = 1) {
-  loading.value = true
-  try { const r = await http.get('/staff', { params: { page, q: q.value, status: status.value } }); rows.value = r.data; meta.value = r.meta || {} }
+  loading.value = true; const my = ++seq
+  try { const r = await http.get('/staff', { params: { page, q: q.value, status: status.value } }); if (my !== seq) return; rows.value = r.data; meta.value = r.meta || {} }
   catch (e) { toast.add({ severity: 'error', summary: 'Could not load staff', detail: e.message, life: 5000 }) }
-  finally { loading.value = false }
+  finally { if (my === seq) loading.value = false }
 }
 let t; function debounced() { clearTimeout(t); t = setTimeout(() => load(1), 300) }
 
@@ -220,7 +223,7 @@ function pickDocs(cat, e) {
 }
 
 async function save() {
-  busy.value = true; errors.value = {}
+  if (busy.value) return; busy.value = true; errors.value = {}
   let saved
   try {
     const body = { ...form }
@@ -252,7 +255,7 @@ async function save() {
 }
 
 async function reset() {
-  busy.value = true; errors.value = {}
+  if (busy.value) return; busy.value = true; errors.value = {}
   try { const r = await http.put(`/staff/${editing.value.id}/password`, pw); toast.add({ severity: 'success', summary: 'Done', detail: r.message, life: 4000 }); showReset.value = false; load(meta.value.current_page || 1) }
   catch (e) { errors.value = e.errors || {}; if (!Object.keys(errors.value).length) toast.add({ severity: 'error', summary: 'Not saved', detail: e.message, life: 5000 }) }
   finally { busy.value = false }
@@ -280,7 +283,7 @@ function editFromProfile() { const p = profile.value; showProfile.value = false;
 function resetFromProfile() { const p = profile.value; showProfile.value = false; openReset(p) }
 
 onMounted(() => {
-  load()
+  load(saved.page || 1)
   if (auth.can('staff.manage', 'roles.manage')) http.get('/roles').then((r) => (roles.value = r.data.roles)).catch(() => {}).finally(() => (rolesLoaded.value = true))
   else rolesLoaded.value = true
 })

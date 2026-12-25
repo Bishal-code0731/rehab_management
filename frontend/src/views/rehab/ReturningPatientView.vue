@@ -115,6 +115,7 @@ import InputIcon from 'primevue/inputicon'
 import Skeleton from 'primevue/skeleton'
 import { useToast } from 'primevue/usetoast'
 import EmptyState from '@/components/EmptyState.vue'
+import { usePageMemory } from '@/utils/nav'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { dual, initials, label } from '@/utils/format'
@@ -139,6 +140,7 @@ async function search() {
     toast.add({ severity: 'error', summary: 'Search failed', detail: e.message, life: 5000 })
   } finally { loading.value = false }
 }
+usePageMemory('returning', () => ({ q: q.value }), (s) => { q.value = s.q })
 let t; function debounced() { clearTimeout(t); t = setTimeout(search, 350) }
 
 async function select(row) {

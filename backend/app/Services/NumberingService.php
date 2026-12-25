@@ -53,5 +53,4 @@ class NumberingService
 
         return sprintf('%s-%06d', $this->code(), $this->next('patient', '', $start));
     }
-
 }

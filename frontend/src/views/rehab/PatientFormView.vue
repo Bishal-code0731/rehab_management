@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6 max-w-5xl">
     <div>
-      <router-link :to="backTo" class="text-sm text-slate-500 hover:text-slate-700"><i class="pi pi-arrow-left text-xs" /> Back</router-link>
+      <BackLink :to="backTo" any class="text-sm text-slate-500 hover:text-slate-700"><i class="pi pi-arrow-left text-xs" /> Back</BackLink>
       <h1 class="page-title mt-2">{{ isEdit ? 'Edit patient registration' : 'Register a new patient' }}</h1>
       <p class="page-sub">{{ isEdit ? `${form.full_name} · ${patientCode}` : 'A unique patient code is assigned automatically when you save.' }}</p>
     </div>
@@ -102,7 +102,7 @@
       </section>
 
       <div class="sticky bottom-0 -mx-4 md:-mx-8 px-4 md:px-8 py-4 bg-white/90 backdrop-blur border-t border-slate-200 flex justify-end gap-2 z-10">
-        <router-link :to="backTo"><Button type="button" label="Cancel" severity="secondary" text /></router-link>
+        <BackLink :to="backTo" any><Button type="button" label="Cancel" severity="secondary" text tabindex="-1" /></BackLink>
         <Button type="submit" :label="isEdit ? 'Save changes' : 'Save patient'" icon="pi pi-check" :loading="busy" />
       </div>
     </form>
@@ -110,8 +110,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
@@ -119,17 +119,21 @@ import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Textarea from 'primevue/textarea'
 import Skeleton from 'primevue/skeleton'
+import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import Field from '@/components/Field.vue'
 import AddressPicker from '@/components/AddressPicker.vue'
 import PhotoInput from '@/components/PhotoInput.vue'
 import FileQueue from '@/components/FileQueue.vue'
+import BackLink from '@/components/BackLink.vue'
+import { goBack } from '@/utils/nav'
+import { useAuth } from '@/stores/auth'
 import http from '@/api/http'
 import { newKey } from '@/stores/support'
 import { adToBs, bsToAd, dual, label, today } from '@/utils/format'
 
 const NEW = '__new__'
-const route = useRoute(); const router = useRouter(); const toast = useToast()
+const route = useRoute(); const router = useRouter(); const toast = useToast(); const confirm = useConfirm(); const auth = useAuth()
 const isEdit = computed(() => !!route.params.id)
 const backTo = computed(() => (isEdit.value ? `/patients/${route.params.id}` : '/patients'))
 const genders = [{ l: 'Male', v: 'male' }, { l: 'Female', v: 'female' }, { l: 'Other', v: 'other' }]
@@ -247,21 +251,40 @@ async function uploadExtras(id) {
   return problems
 }
 
+// ---------- unsaved typing ----------
+const snapshot = () => JSON.stringify([form, adm, relationChoice.value, relationCustom.value, referralChoice.value, referralCustom.value, queued.value.length, !!photoFile.value, photoRemoved.value])
+let clean = ''; let saved = false
+const dirty = () => !saved && !loadingPatient.value && !!clean && !!auth.user && snapshot() !== clean
+const markClean = () => nextTick(() => { clean = snapshot() })
+onBeforeRouteLeave(() => {
+  if (!dirty()) return true
+  return new Promise((resolve) => confirm.require({
+    header: 'Leave without saving?', message: 'What you typed on this form has not been saved.', icon: 'pi pi-exclamation-triangle',
+    acceptProps: { label: 'Leave', severity: 'danger' }, rejectProps: { label: 'Stay here', severity: 'secondary', text: true },
+    accept: () => resolve(true), reject: () => resolve(false), onHide: () => resolve(false),
+  }))
+})
+const warnUnload = (e) => { if (dirty()) { e.preventDefault(); e.returnValue = '' } }
+onMounted(() => window.addEventListener('beforeunload', warnUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload))
+
 async function submit() {
   errors.value = localCheck()
   if (Object.keys(errors.value).length) { toast.add({ severity: 'warn', summary: 'Please check the form', life: 4000 }); return }
-  busy.value = true
+  if (busy.value) return; busy.value = true
   try {
     const r = isEdit.value ? await http.put(`/patients/${route.params.id}`, payload()) : await http.post('/patients', { ...payload(), idempotency_key: saveKey })
     const id = r.data.id
     const problems = await uploadExtras(id)
     toast.add({ severity: 'success', summary: isEdit.value ? 'Saved' : 'Patient registered', detail: r.message, life: 5000 })
     if (problems.length) toast.add({ severity: 'warn', summary: 'Some uploads failed', detail: problems.join(' ') + ' You can retry from the profile.', life: 9000 })
-    router.push(`/patients/${id}`)
+    // The finished form leaves the history, so Back never returns to it.
+    saved = true; goBack(router, `/patients/${id}`, { replace: true })
   } catch (e) {
     errors.value = e.errors || {}
     toast.add({ severity: 'warn', summary: 'Please check the form', detail: e.message, life: 5000 })
-  } finally { busy.value = false }
+    busy.value = false // stays on after a good save, until the profile page opens
+  }
 }
 
 function applyRelationship(v) {
@@ -271,7 +294,7 @@ function applyRelationship(v) {
 
 onMounted(async () => {
   const opts = http.get('/patients/options').then((r) => { options.value = r.data }).catch(() => {})
-  if (!isEdit.value) return
+  if (!isEdit.value) return markClean()
   loadingPatient.value = true
   try {
     const p = (await http.get(`/patients/${route.params.id}`)).data
@@ -298,5 +321,6 @@ onMounted(async () => {
     toast.add({ severity: 'error', summary: 'Could not load patient', detail: e.message, life: 5000 })
   } finally { loadingPatient.value = false }
   errors.value = {}
+  markClean()
 })
 </script>

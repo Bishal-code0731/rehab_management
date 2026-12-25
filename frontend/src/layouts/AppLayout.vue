@@ -76,7 +76,7 @@
 
       <main class="relative z-10 p-4 md:p-8 max-w-[1400px] mx-auto">
         <router-view v-slot="{ Component }">
-          <transition name="fade" mode="out-in"><component :is="Component" :key="route.fullPath" /></transition>
+          <transition name="fade" mode="out-in" @enter="pageShown"><component :is="Component" :key="route.fullPath" /></transition>
         </router-view>
       </main>
     </div>
@@ -90,6 +90,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Menu from 'primevue/menu'
 import { useAuth } from '@/stores/auth'
+import { pageShown } from '@/utils/nav'
 import { useSupport } from '@/stores/support'
 import { useToast } from 'primevue/usetoast'
 import { bsLong, date, today, initials } from '@/utils/format'
@@ -165,6 +166,6 @@ function isActive(item) {
 const userItems = [
   { label: 'My account & password', icon: 'pi pi-user', command: () => router.push(auth.isPlatform ? '/platform/profile' : '/profile') },
   { separator: true },
-  { label: 'Sign out', icon: 'pi pi-sign-out', command: async () => { await auth.logout(); router.push('/login') } },
+  { label: 'Sign out', icon: 'pi pi-sign-out', command: async () => { await auth.logout(); router.replace('/login') } },
 ]
 </script>

@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Services\AuditLogger;
+use App\Support\CurrentRehab;
 use App\Support\Permissions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -30,9 +32,10 @@ class RoleController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $this->validated($request);
+        $this->guardGrant($request, $data['permissions']);
         $role = Role::create(['name' => $data['name'], 'guard_name' => 'web']);
         $role->syncPermissions($data['permissions']);
-        $this->audit->log('role_created', 'Created role ' . $role->name, $role, ['permissions' => $data['permissions']]);
+        $this->audit->log('role_created', 'Created role '.$role->name, $role, ['permissions' => $data['permissions']]);
 
         return $this->created(['id' => $role->id], 'Role created.');
     }
@@ -45,14 +48,15 @@ class RoleController extends Controller
         }
         $data = $this->validated($request, $role);
         $before = $role->permissions->pluck('name')->all();
+        $this->guardGrant($request, array_merge($before, $data['permissions']));
         $role->update(['name' => $data['name']]);
         $role->syncPermissions($data['permissions']);
-        $this->audit->log('role_updated', 'Updated role ' . $role->name, $role, ['from' => $before, 'to' => $data['permissions']]);
+        $this->audit->log('role_updated', 'Updated role '.$role->name, $role, ['from' => $before, 'to' => $data['permissions']]);
 
         return $this->ok(null, 'Role saved. Changes apply to its staff immediately.');
     }
 
-    public function destroy(int $id): JsonResponse
+    public function destroy(Request $request, int $id): JsonResponse
     {
         $role = Role::forCurrentRehab()->findOrFail($id);
         $role->users_count = self::userCount($role);
@@ -60,22 +64,32 @@ class RoleController extends Controller
             throw ValidationException::withMessages(['name' => 'The Rehab Admin role cannot be deleted.']);
         }
         if ($role->users_count > 0) {
-            throw ValidationException::withMessages(['name' => 'Move the ' . $role->users_count . ' staff member(s) to another role before deleting this one.']);
+            throw ValidationException::withMessages(['name' => 'Move the '.$role->users_count.' staff member(s) to another role before deleting this one.']);
         }
-        $this->audit->log('role_deleted', 'Deleted role ' . $role->name, $role);
+        $this->guardGrant($request, $role->permissions->pluck('name')->all());
+        $this->audit->log('role_deleted', 'Deleted role '.$role->name, $role);
         $role->delete();
 
         return $this->ok(null, 'Role deleted.');
     }
 
+    /** Someone who manages roles but is not a Rehab Admin can only work with permissions they hold themselves. */
+    private function guardGrant(Request $request, array $permissions): void
+    {
+        $actor = $request->user();
+        if (! $actor->isRehabAdmin() && array_diff($permissions, $actor->getAllPermissions()->pluck('name')->all())) {
+            throw ValidationException::withMessages(['permissions' => 'You can only give or change permissions that you have yourself. Ask a Rehab Admin.']);
+        }
+    }
+
     private static function userCount(Role $role): int
     {
-        return \Illuminate\Support\Facades\DB::table('model_has_roles')->where('role_id', $role->id)->where('rehab_id', $role->rehab_id)->count();
+        return DB::table('model_has_roles')->where('role_id', $role->id)->where('rehab_id', $role->rehab_id)->count();
     }
 
     private function validated(Request $request, ?Role $role = null): array
     {
-        $rehabId = app(\App\Support\CurrentRehab::class)->id();
+        $rehabId = app(CurrentRehab::class)->id();
 
         return $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:60', Rule::notIn([Permissions::REHAB_ADMIN_ROLE]),

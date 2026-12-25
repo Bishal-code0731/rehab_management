@@ -42,9 +42,9 @@ class DirectoryController extends Controller
             ->when($data['rehab_id'] ?? null, fn ($w, $id) => $w->where('users.rehab_id', $id))
             ->when($status === 'active', fn ($w) => $w->where('users.is_active', true))
             ->when($status === 'inactive', fn ($w) => $w->where('users.is_active', false))
-            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('users.name', 'like', "%{$q}%")
-                ->orWhere('users.email', 'like', "%{$q}%")->orWhere('users.staff_code', 'like', "%{$q}%")
-                ->orWhere('users.phone', 'like', "%{$q}%")))
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('users.name', 'like', self::like($q))
+                ->orWhere('users.email', 'like', self::like($q))->orWhere('users.staff_code', 'like', self::like($q))
+                ->orWhere('users.phone', 'like', self::like($q))))
             ->orderBy('rehabs.name')->orderBy('users.name')
             ->select('users.*')
             ->with('rehab:id,name,code,status')
@@ -79,8 +79,8 @@ class DirectoryController extends Controller
             ->join('rehabs', 'rehabs.id', '=', 'patients.rehab_id')
             ->when($data['rehab_id'] ?? null, fn ($w, $id) => $w->where('patients.rehab_id', $id))
             ->when($status !== 'all', fn ($w) => $w->where('patients.status', $status))
-            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('patients.full_name', 'like', "%{$q}%")
-                ->orWhere('patients.patient_code', 'like', "%{$q}%")->orWhere('patients.phone', 'like', "%{$q}%")))
+            ->when($q !== '', fn ($w) => $w->where(fn ($x) => $x->where('patients.full_name', 'like', self::like($q))
+                ->orWhere('patients.patient_code', 'like', self::like($q))->orWhere('patients.phone', 'like', self::like($q))))
             ->orderBy('rehabs.name')->orderByDesc('patients.id')
             ->select('patients.*')
             ->with(['rehab:id,name,code,status', 'currentAdmission' => fn ($a) => $a->withoutGlobalScope('rehab')])
@@ -100,7 +100,7 @@ class DirectoryController extends Controller
             ->orderByDesc('treatment_number')->get()
             ->map(fn (Admission $a) => $this->presentAdmission($a));
 
-        $this->audit->log('platform_patient_viewed', 'Viewed patient ' . $p->patient_code . ' (' . $p->rehab?->name . ')', $p, ['rehab_id' => $p->rehab_id]);
+        $this->audit->log('platform_patient_viewed', 'Viewed patient '.$p->patient_code.' ('.$p->rehab?->name.')', $p, ['rehab_id' => $p->rehab_id]);
 
         return $this->ok($this->presentPatient($p) + [
             'dob_bs' => $p->dob_bs,

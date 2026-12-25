@@ -23,3 +23,6 @@
 .p-datatable .p-datatable-thead > tr > th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; background: #f8fafc; }
 .fade-enter-active, .fade-leave-active { transition: opacity .18s ease, transform .18s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; transform: translateY(4px); }
+
+/* Table loading cover: light, not the default dark grey. */
+.p-datatable-mask.p-overlay-mask { background: rgba(255, 255, 255, 0.65); color: #0d9488; }

@@ -28,7 +28,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('api', function (Request $request) {
             $perMinute = max(30, (int) config('app.api_rate_per_minute', 300));
 
-            return Limit::perMinute($perMinute)->by($request->user()?->id ? 'u:' . $request->user()->id : 'ip:' . $request->ip())
+            return Limit::perMinute($perMinute)->by($request->user()?->id ? 'u:'.$request->user()->id : 'ip:'.$request->ip())
                 ->response(fn () => response()->json(['success' => false, 'message' => 'Too many requests. Please wait a minute and try again.'], 429));
         });
     }

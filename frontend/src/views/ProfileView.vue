@@ -19,11 +19,10 @@
       <div class="card card-pad lg:col-span-2">
         <div class="section-title mb-1"><i class="pi pi-mobile text-teal-600" /> Two-factor authentication</div>
         <p class="text-sm text-slate-500 mb-4">
-          <template v-if="auth.user?.security.two_factor_enabled">On · {{ auth.user.security.recovery_codes_left }} recovery codes left.</template>
+          <template v-if="auth.user?.security.authenticator_enabled">On · {{ auth.user.security.recovery_codes_left }} recovery codes left.</template>
           <template v-else>Add a second step to your sign-in with an authenticator app.</template>
         </p>
-        <TwoFactorSetup v-if="!auth.user?.security.two_factor_enabled" />
-        <Tag v-else severity="success" value="Protected" icon="pi pi-check" />
+        <TwoFactorSetup />
       </div>
       <div v-if="auth.user?.security.two_factor_required" class="card card-pad lg:col-span-2">
         <div class="section-title mb-1"><i class="pi pi-key text-teal-600" /> Permanent 2FA code</div>
@@ -38,7 +37,6 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Checkbox from 'primevue/checkbox'
-import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import ChangePassword from '@/components/ChangePassword.vue'
 import TwoFactorSetup from '@/components/TwoFactorSetup.vue'
@@ -49,7 +47,7 @@ const auth = useAuth(); const toast = useToast()
 const form = reactive({ name: auth.user.name, phone: auth.user.phone, locale: auth.user.locale, notify_new_patient: auth.user.notify_new_patient })
 const busy = ref(false)
 async function save() {
-  busy.value = true
+  if (busy.value) return; busy.value = true
   try { const r = await http.put('/profile', form); auth.setUser(r.data); toast.add({ severity: 'success', summary: 'Saved', detail: r.message, life: 3000 }) }
   catch (e) { toast.add({ severity: 'error', summary: 'Not saved', detail: e.message, life: 4000 }) } finally { busy.value = false }
 }

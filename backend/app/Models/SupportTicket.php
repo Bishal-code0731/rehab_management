@@ -35,7 +35,9 @@ class SupportTicket extends Model
     public const ACTIVE = ['open', 'in_progress'];
 
     protected $fillable = ['ticket_code', 'user_id', 'subject', 'category', 'priority', 'status', 'last_activity_at', 'last_reply_by_platform', 'resolved_at', 'idempotency_key'];
+
     protected $hidden = ['idempotency_key'];
+
     protected $casts = ['last_activity_at' => 'datetime', 'resolved_at' => 'datetime', 'last_reply_by_platform' => 'boolean'];
 
     public function raiser(): BelongsTo

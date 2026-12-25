@@ -13,7 +13,7 @@ class AuditLogController extends Controller
     {
         $q = trim((string) $request->query('q', ''));
         $logs = AuditLog::query()->with('user:id,name,email,staff_code')
-            ->when($q !== '', fn ($w) => $w->where('description', 'like', "%{$q}%"))
+            ->when($q !== '', fn ($w) => $w->where('description', 'like', self::like($q)))
             ->when($request->query('action'), fn ($w, $a) => $w->where('action', $a))
             ->when($request->query('user_id'), fn ($w, $u) => $w->where('user_id', (int) $u))
             ->latest('id')->paginate($this->perPage());

@@ -36,7 +36,7 @@ class PatientUpgradeService
                 PatientCategoryChange::query()->create([
                     'patient_id' => $admission->patient_id, 'admission_id' => $admission->id,
                     'from_category' => 'in_house', 'to_category' => 'out_house', 'source' => 'automatic',
-                    'reason' => 'Programme duration completed on ' . $admission->expected_discharge_date->format('Y-m-d') . '.',
+                    'reason' => 'Programme duration completed on '.$admission->expected_discharge_date->format('Y-m-d').'.',
                     'changed_by' => null,
                 ]);
 

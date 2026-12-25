@@ -487,7 +487,11 @@ Rehab ka staff lai samasya pare **Help & support** menu (wa mathi ko **?** / ðŸ”
 |---|---|
 | **Rate limit (sabai API)** | Euta user le 1 minute ma 300 bhanda badi request pathauna paudaina (login nagareko bhaye IP anusar). `.env` ma `API_RATE_PER_MINUTE` le milauna milchha. Dherai bhaye "Too many requests" aauchha, website tutdaina. |
 | **Rate limit (kaam anusar)** | Login 20/min, 2FA 20/min, password reset 10/min, upload 30/min, ticket 10/min, paisa entry 60/min. |
-| **Account lock** | 5 choti galat password = 15 minute lock. |
+| **Account lock** | 5 choti galat password **wa galat 2FA code** = 15 minute lock. |
+| **Permission badhauna napaune** | Rehab Admin nabhayeko staff le aafusanga nabhayeko permission kasailai dina wa aafulai thapna sakdaina, ani aafu bhanda badi access bhayeko account chalauna sakdaina. |
+| **Password reset** | Password badlida wa reset garda purano sabai device sign out hunchha ("remember me" pani). |
+| **Script rokne niyam (CSP)** | Website ma bahira ko script chalna dindaina. |
+| **Back / Forward** | Back garda khojeko kura, filter, page number ra scroll jasta ko testai rahanchha. Save nagareko patient form chhodda sodhchha. |
 | **Idempotency (dohoryaera save nahune)** | Patient register, charge, payment, kharcha, ticket ra ticket reply ma ek-ek "key" jaanchha. Double click garda wa internet slow bhayera feri pathauda **euta matra** record bannchha. Ekai samaya ma 2 request aaye pani duplicate bandaina (database ko unique niyam). |
 | **Galat akshar** | Bigreko (UTF-8 nabhayeko) text aaye "retype garnuhos" bhanchha, server error hudaina. |
 | **Login nagareko request** | Jahile pani "Please sign in" (401) aauchha, error 500 hudaina. |
@@ -544,6 +548,8 @@ SANCTUM_STATEFUL_DOMAINS=tapainko-domain
 DEV_FIXED_OTP=
 ```
 
+Server ma PHP ko **opcache on** garnuhos (`zend_extension=opcache`): app dherai chhito chalchha. HTTPS bina `SESSION_SECURE_COOKIE=true` rakhda login hudaina.
+
 Ani DB ko lagi `root` hoina, chhuttai user. Test account kahile pani production ma narakhnu hos.
 
 ---
@@ -562,6 +568,7 @@ Ani DB ko lagi `root` hoina, chhuttai user. Test account kahile pani production 
 | `php artisan patients:process-upgrades` | Programme sakeko in-house patient lai out-house banaune |
 | `php artisan schedule:work` | Dainik kaam (upgrade) aafai chalaune |
 | `php artisan route:list --path=api` | Sabai API route herne |
+| `php vendor/bin/phpunit` | Sabai automatic test chalaune. Chhuttai database `rms_test` chahinchha (pahile euta choti `CREATE DATABASE rms_test`); `rms` lai chhudaina |
 | `php artisan migrate` (naya version ma) | Naya column (jastai subscription) thapne. Purano data metaudaina |
 
 ---

@@ -53,7 +53,7 @@ class Rehab extends Model
     /** Folder that holds this rehab's private files (documents, photos, logo). */
     public function storageRoot(): string
     {
-        return 'rehabs/' . $this->id;
+        return 'rehabs/'.$this->id;
     }
 
     public function isOnPaymentHold(): bool

@@ -68,6 +68,7 @@ import IconField from 'primevue/iconfield'
 import InputIcon from 'primevue/inputicon'
 import { useToast } from 'primevue/usetoast'
 import EmptyState from '@/components/EmptyState.vue'
+import { usePageMemory } from '@/utils/nav'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { dual, initials, label } from '@/utils/format'
@@ -81,19 +82,21 @@ const programLabel = (a) => (a.program === 'custom' ? `Custom (${a.custom_days |
 const categoryLabel = (c) => (options.value.categories || {})[c] || label(c)
 const hasFilters = computed(() => !!(filters.q || filters.program || filters.status))
 
+const saved = usePageMemory('admissions', () => ({ ...filters, page: meta.value?.current_page }), ({ page, ...f }) => Object.assign(filters, f))
+let seq = 0 // only the newest answer is shown when searches overlap
 async function load(page = 1) {
-  loading.value = true
+  loading.value = true; const my = ++seq
   try {
-    const r = await http.get('/admissions', { params: { page, q: filters.q.trim() || undefined, program: filters.program || undefined, status: filters.status || undefined } })
+    const r = await http.get('/admissions', { params: { page, q: filters.q.trim() || undefined, program: filters.program || undefined, status: filters.status || undefined } }); if (my !== seq) return
     rows.value = r.data; meta.value = r.meta || {}
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Could not load admissions', detail: e.message, life: 5000 })
-  } finally { loading.value = false }
+  } finally { if (my === seq) loading.value = false }
 }
 function reset() { Object.assign(filters, { q: '', program: null, status: null }); load(1) }
 
 onMounted(() => {
   http.get('/patients/options').then((r) => (options.value = r.data)).catch(() => {})
-  load(1)
+  load(saved.page || 1)
 })
 </script>

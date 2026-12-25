@@ -72,7 +72,7 @@ const grouped = computed(() => Object.entries(props.categories)
 function size(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB' }
 // One request per file type; files that uploaded leave the list, failures stay so they can be retried.
 async function upload() {
-  busy.value = true; error.value = ''
+  if (busy.value) return; busy.value = true; error.value = ''
   const problems = []; let done = 0
   for (const [cat, label] of Object.entries(props.categories)) {
     const items = queued.value.filter((f) => f.category === cat)

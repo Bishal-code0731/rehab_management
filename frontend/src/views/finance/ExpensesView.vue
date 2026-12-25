@@ -133,6 +133,7 @@ import { Doughnut } from 'vue-chartjs'
 import { Chart, ArcElement, Tooltip, Legend } from 'chart.js'
 import Field from '@/components/Field.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import { usePageMemory } from '@/utils/nav'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { npr, dateTime } from '@/utils/format'
@@ -175,7 +176,7 @@ async function saveExpense() {
   if (!exp.amount || exp.amount <= 0) local.amount = 'Enter a positive amount with up to two decimal places.'
   expErr.value = local
   if (Object.keys(local).length) return
-  savingExp.value = true
+  if (savingExp.value) return; savingExp.value = true
   try {
     const r = await http.post('/expenses', { category_id: exp.category_id, description: exp.description.trim(), amount: Number(exp.amount).toFixed(2) }, { headers: { 'Idempotency-Key': exp.key } })
     toast.add({ severity: 'success', summary: r.message || 'Expense saved.', life: 3000 })
@@ -193,7 +194,7 @@ async function saveCategory() {
   catErr.value = {}
   const name = cat.name.trim()
   if (name.length < 2) { catErr.value = { name: 'Enter a category name of at least 2 characters.' }; return }
-  savingCat.value = true
+  if (savingCat.value) return; savingCat.value = true
   try {
     const r = await http.post('/expenses/categories', { name })
     toast.add({ severity: 'success', summary: r.message || 'Category added.', life: 3000 })
@@ -217,5 +218,6 @@ const chartOpts = {
   plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${npr(ctx.raw)}` } } },
 }
 
-onMounted(() => load())
+const saved = usePageMemory('expenses', () => ({ month: data.value?.month }))
+onMounted(() => load(saved.month))
 </script>

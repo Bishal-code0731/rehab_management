@@ -63,7 +63,7 @@ function toggleGroup(g, v) { const keys = Object.keys(g.permissions); form.permi
 function applyTemplate(t) { if (!form.name) form.name = t.name; form.permissions = [...t.permissions] }
 function edit(r = null) { errors.value = {}; Object.assign(form, r ? { id: r.id, name: r.name, permissions: [...r.permissions] } : { id: null, name: '', permissions: [] }); show.value = true }
 async function save() {
-  busy.value = true; errors.value = {}
+  if (busy.value) return; busy.value = true; errors.value = {}
   try { const r = form.id ? await http.put(`/roles/${form.id}`, form) : await http.post('/roles', form); toast.add({ severity: 'success', summary: 'Saved', detail: r.message, life: 3500 }); show.value = false; load() }
   catch (e) { errors.value = e.errors } finally { busy.value = false }
 }

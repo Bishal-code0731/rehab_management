@@ -9,6 +9,7 @@ namespace App\Services;
 class BsDate
 {
     private const ANCHOR_AD = '1913-04-14';
+
     private const FIRST_YEAR = 1970;
 
     /** @var array<int, int[]>|null */
@@ -63,6 +64,7 @@ class BsDate
             $total = array_sum($months);
             if ($diff >= $total) {
                 $diff -= $total;
+
                 continue;
             }
             foreach ($months as $idx => $days) {
@@ -83,6 +85,6 @@ class BsDate
         [$y, $m] = array_map('intval', explode('-', $bs));
         $start = $m >= 4 ? $y : $y - 1;
 
-        return $start . '-' . substr((string) ($start + 1), -2);
+        return $start.'-'.substr((string) ($start + 1), -2);
     }
 }

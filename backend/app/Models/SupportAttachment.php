@@ -12,5 +12,6 @@ class SupportAttachment extends Model
     public const UPDATED_AT = null;
 
     protected $fillable = ['message_id', 'original_name', 'stored_path', 'mime_type', 'size'];
+
     protected $hidden = ['stored_path'];
 }

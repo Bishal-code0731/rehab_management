@@ -1,6 +1,6 @@
 <template>
   <div v-if="p" class="space-y-6">
-    <router-link to="/patients" class="text-sm text-slate-500 hover:text-slate-700"><i class="pi pi-arrow-left text-xs" /> Patient records</router-link>
+    <BackLink to="/patients" class="text-sm text-slate-500 hover:text-slate-700"><i class="pi pi-arrow-left text-xs" /> Patient records</BackLink>
 
     <!-- Header -->
     <div class="card overflow-hidden">
@@ -255,6 +255,8 @@ import StatCard from '@/components/StatCard.vue'
 import Field from '@/components/Field.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import FileManager from '@/components/FileManager.vue'
+import BackLink from '@/components/BackLink.vue'
+import { goBack, openedFromHistory } from '@/utils/nav'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { adToBs, date, dateTime, dual, initials, label, npr, today } from '@/utils/format'
@@ -342,7 +344,7 @@ async function discharge() {
   const { admissionId, ...body } = dis
   if (!body.follow_up_date) body.follow_up_date = null
   if (admissionId) {
-    busy.value = 'discharge'; errors.value = {}
+    if (busy.value) return; busy.value = 'discharge'; errors.value = {}
     try {
       const r = await http.put(`/patients/${p.value.id}/admissions/${admissionId}/discharge`, body)
       toast.add({ severity: 'success', summary: 'Saved', detail: r.message, life: 4000 })
@@ -378,7 +380,7 @@ function remove() {
     header: 'Permanently delete patient?', message: `${p.value.full_name} (${p.value.patient_code}), their treatment history and all attached files will be permanently deleted. This cannot be undone.`, icon: 'pi pi-exclamation-triangle',
     acceptProps: { label: 'Delete permanently', severity: 'danger' }, rejectProps: { label: 'Cancel', severity: 'secondary', text: true },
     accept: async () => {
-      try { const r = await http.delete(`/patients/${p.value.id}`); toast.add({ severity: 'success', summary: 'Deleted', detail: r.message, life: 4000 }); router.push('/patients') }
+      try { const r = await http.delete(`/patients/${p.value.id}`); toast.add({ severity: 'success', summary: 'Deleted', detail: r.message, life: 4000 }); goBack(router, '/patients', { replace: true }) }
       catch (e) { toast.add({ severity: 'error', summary: 'Not deleted', detail: Object.values(e.errors || {})[0]?.[0] || e.message, life: 7000 }) }
     },
   })
@@ -388,6 +390,6 @@ onMounted(async () => {
   http.get('/patients/options').then((r) => (options.value = r.data)).catch(() => { options.value = { document_categories: { admission_form: 'Admission form', medical_report: 'Medical report', medical_history: 'Medical history', patient_gallery: 'Patient gallery' } } })
   await load()
   // Opened from Returning patient search: /patients/:id?readmit=1
-  if (route.query.readmit && p.value?.status === 'discharged' && canManage.value) openReadmit()
+  if (route.query.readmit && !openedFromHistory() && p.value?.status === 'discharged' && canManage.value) openReadmit()
 })
 </script>

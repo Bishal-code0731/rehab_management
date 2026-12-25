@@ -19,3 +19,4 @@ Thumbs.db
 # Database reference and its generator (kept local, not pushed)
 docs/DATABASE.md
 docs/generate-database-doc.php
+rms-backup*

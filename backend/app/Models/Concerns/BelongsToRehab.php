@@ -30,10 +30,10 @@ trait BelongsToRehab
         static::creating(function ($model) {
             $rehabId = app(CurrentRehab::class)->id();
             if ($rehabId === null) {
-                throw new \LogicException('Cannot create ' . class_basename($model) . ' without a rehab context.');
+                throw new \LogicException('Cannot create '.class_basename($model).' without a rehab context.');
             }
             if ($model->rehab_id !== null && (int) $model->rehab_id !== $rehabId) {
-                throw new \LogicException('Cross-rehab write blocked for ' . class_basename($model) . '.');
+                throw new \LogicException('Cross-rehab write blocked for '.class_basename($model).'.');
             }
             $model->rehab_id = $rehabId;
         });

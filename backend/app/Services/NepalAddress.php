@@ -46,7 +46,7 @@ class NepalAddress
         if (! $unit) {
             return '';
         }
-        $parts = [$unit[2] . ($ward ? '-' . $ward : ''), $unit[1], $unit[0] . ' प्रदेश'];
+        $parts = [$unit[2].($ward ? '-'.$ward : ''), $unit[1], $unit[0].' प्रदेश'];
         if ($tole) {
             array_unshift($parts, $tole);
         }

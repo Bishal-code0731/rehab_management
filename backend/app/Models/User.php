@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Support\CurrentRehab;
 use App\Support\Permissions;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Traits\HasRoles;
 
 /**
@@ -27,7 +29,7 @@ class User extends Authenticatable
         'password', 'must_change_password', 'locale', 'notify_new_patient', 'created_by',
     ];
 
-    protected $hidden = ['fixed_otp_hash', 
+    protected $hidden = ['fixed_otp_hash',
         'password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes',
     ];
 
@@ -61,7 +63,7 @@ class User extends Authenticatable
     /** Staff of the current rehab only. */
     public static function staff()
     {
-        $rehabId = app(\App\Support\CurrentRehab::class)->id();
+        $rehabId = app(CurrentRehab::class)->id();
 
         return static::query()->where('is_platform_admin', false)
             ->when($rehabId === null, fn ($q) => $q->whereRaw('1 = 0'), fn ($q) => $q->where('rehab_id', $rehabId));
@@ -69,7 +71,12 @@ class User extends Authenticatable
 
     public function isRehabAdmin(): bool
     {
-        return ! $this->is_platform_admin && $this->hasRole(Permissions::REHAB_ADMIN_ROLE);
+        // Asked directly in the database: hasRole() only sees roles while a rehab is "current", which is not the case
+        // on profile and platform pages, and a wrong "no" there would switch off the two-factor rule for admins.
+        return ! $this->is_platform_admin && $this->rehab_id !== null && DB::table('model_has_roles as m')
+            ->join('roles as r', 'r.id', '=', 'm.role_id')
+            ->where('m.model_type', self::class)->where('m.model_id', $this->id)->where('m.rehab_id', $this->rehab_id)
+            ->where('r.rehab_id', $this->rehab_id)->where('r.name', Permissions::REHAB_ADMIN_ROLE)->exists();
     }
 
     /** Admins must use two-factor authentication. */

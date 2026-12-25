@@ -19,7 +19,9 @@ class AccountCharge extends Model
     ];
 
     protected $fillable = ['patient_id', 'category', 'billing_month', 'description', 'amount', 'idempotency_key', 'created_by'];
+
     protected $hidden = ['idempotency_key'];
+
     protected $casts = ['amount' => 'decimal:2', 'billing_month' => 'date:Y-m-d'];
 
     public function patient(): BelongsTo

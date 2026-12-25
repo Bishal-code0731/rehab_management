@@ -98,6 +98,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import Field from '@/components/Field.vue'
 import TicketTags from '@/components/support/TicketTags.vue'
 import AttachPicker from '@/components/support/AttachPicker.vue'
+import { usePageMemory } from '@/utils/nav'
 import http from '@/api/http'
 import { useAuth } from '@/stores/auth'
 import { useSupport, newKey } from '@/stores/support'
@@ -124,15 +125,17 @@ const statusChips = computed(() => summary.value ? [
   ...Object.entries(STATUS).map(([v, l]) => ({ v, l, n: summary.value.by_status[v] || 0 })),
 ] : [])
 
+const saved = usePageMemory('support', () => ({ ...filters, page: meta.value?.current_page }), ({ page, ...f }) => Object.assign(filters, f))
+let seq = 0 // only the newest answer is shown when searches overlap
 async function load(page = 1) {
-  loading.value = true
+  loading.value = true; const my = ++seq
   try {
     const params = { page, q: filters.q || undefined, status: filters.status, rehab_id: filters.rehab_id || undefined }
-    const r = await http.get(platform.value ? '/platform/support' : '/support', { params })
+    const r = await http.get(platform.value ? '/platform/support' : '/support', { params }); if (my !== seq) return
     rows.value = r.data; meta.value = r.meta
     if (platform.value) summary.value = (await http.get('/platform/support/summary')).data
     support.refresh(true)
-  } catch (e) { toast.add({ severity: 'error', summary: e.message, life: 4000 }) } finally { loading.value = false }
+  } catch (e) { toast.add({ severity: 'error', summary: e.message, life: 4000 }) } finally { if (my === seq) loading.value = false }
 }
 
 // New ticket
@@ -150,7 +153,7 @@ async function submit() {
   if (form.subject.trim().length < 5) errors.value.subject = 'Write a short subject (at least 5 letters).'
   if (form.body.trim().length < 10) errors.value.body = 'Describe the problem (at least 10 letters).'
   if (Object.keys(errors.value).length) return
-  busy.value = true
+  if (busy.value) return; busy.value = true
   const fd = new FormData()
   fd.append('subject', form.subject.trim()); fd.append('category', form.category); fd.append('priority', form.priority)
   fd.append('body', form.body.trim()); fd.append('idempotency_key', form.key)
@@ -168,7 +171,7 @@ async function submit() {
 }
 
 onMounted(async () => {
-  load(1)
+  load(saved.page || 1)
   if (platform.value) {
     try { rehabs.value = (await http.get('/platform/rehabs', { params: { per_page: 100 } })).data } catch { /* filter optional */ }
   } else {

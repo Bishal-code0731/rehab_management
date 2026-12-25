@@ -59,7 +59,9 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+                // With a CA set, also check that the certificate really belongs to the database host.
+                PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT => env('MYSQL_ATTR_SSL_CA') ? env('MYSQL_SSL_VERIFY', true) : null,
+            ], fn ($v) => $v !== null && $v !== '') : [],
         ],
 
         'mariadb' => [

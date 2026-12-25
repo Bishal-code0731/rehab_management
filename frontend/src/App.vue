@@ -21,7 +21,7 @@ const auth = useAuth()
 onApiEvent((err) => {
   if (err.status === 401 && auth.user) {
     auth.user = null
-    router.push({ name: 'login' })
+    router.replace({ name: 'login', query: { next: router.currentRoute.value.fullPath } })
     toast.add({ severity: 'warn', summary: 'Signed out', detail: err.message, life: 4000 })
   } else if (err.status === 403 && ['password_change_required', 'two_factor_setup_required'].includes(err.code)) {
     router.push({ name: 'secure-account' })

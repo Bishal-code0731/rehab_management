@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Rehab;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * Holds the rehab the current request is acting for. Set once by the SetCurrentRehab middleware
@@ -16,7 +17,7 @@ class CurrentRehab
     public function set(?Rehab $rehab): void
     {
         $this->rehab = $rehab;
-        app(\Spatie\Permission\PermissionRegistrar::class)->setPermissionsTeamId($rehab?->id);
+        app(PermissionRegistrar::class)->setPermissionsTeamId($rehab?->id);
     }
 
     public function get(): ?Rehab
